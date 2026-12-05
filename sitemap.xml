@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- 대체용 정적 사이트맵입니다. 실제 요청은 functions/_middleware.js가 D1 기사까지 포함해 동적으로 생성합니다. -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://jeongeup-art.com/</loc>
-    <lastmod>2026-03-31</lastmod>
+    <loc>https://www.jeongeup-art.com/</loc>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
