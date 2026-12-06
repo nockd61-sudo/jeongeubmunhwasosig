@@ -63,15 +63,26 @@
 const endpoint = '/api/news-admin';
 const statusBox = document.getElementById('status');
 let items = [];
+// 서버가 JSON 대신 오류 페이지(HTML)를 돌려줘도 "Unexpected token '<'" 대신
+// 사람이 읽을 수 있는 안내를 보여 준다.
+async function readJson(response) {
+  const text = await response.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+  if (!data) {
+    if (response.status >= 500) throw new Error('서버가 잠시 응답하지 못했습니다(HTTP ' + response.status + '). 잠시 후 다시 시도해 주세요.');
+    throw new Error('서버 응답을 읽지 못했습니다(HTTP ' + response.status + ').');
+  }
+  if (!response.ok) throw new Error(data.error || '요청에 실패했습니다(HTTP ' + response.status + ').');
+  return data;
+}
 async function call(data) {
   const response = await fetch(endpoint, {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data)
   });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || '요청에 실패했습니다.');
-  return result;
+  return readJson(response);
 }
 function message(text) { statusBox.textContent = text; }
 function busy(value) { for (const b of document.querySelectorAll('button')) b.disabled = value; }
@@ -83,8 +94,7 @@ async function load(preserveSelection = false) {
     document.getElementById('adminPanel').hidden = true;
     return;
   }
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || '불러오기에 실패했습니다.');
+  const data = await readJson(response);
   document.getElementById('loginPanel').hidden = true;
   document.getElementById('adminPanel').hidden = false;
   document.getElementById('dateLabel').textContent = data.day + ' 기사 후보';
@@ -133,8 +143,9 @@ async function refreshCandidates() {
     const data = await call({ action: 'refresh' });
     await load(true);
     lastRefresh = Date.now();
-    message(data.count + '건의 후보를 확인했습니다. 3개를 선택해 언제든 다시 게시할 수 있습니다.');
-  } catch (error) { message('후보 갱신 실패: ' + error.message + ' 기존 목록에서 선택할 수 있습니다.'); }
+    const added = Number(data.added || 0);
+    message(data.count + '건의 후보를 확인했습니다' + (added ? ' (새 후보 ' + added + '건)' : '') + '. 3개를 선택해 언제든 다시 게시할 수 있습니다.');
+  } catch (error) { message('후보 갱신 실패: ' + error.message + ' 기존 목록에서 선택할 수 있습니다.'); lastRefresh = Date.now() - 9 * 60 * 1000; }
   finally { refreshing = false; busy(false); }
 }
 document.getElementById('refreshBtn').addEventListener('click', refreshCandidates);

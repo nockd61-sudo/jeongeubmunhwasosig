@@ -1,5 +1,6 @@
 const cookieName = 'jeongeup_news_admin';
 const encoder = new TextEncoder();
+const CANDIDATE_WINDOW_MS = 3 * 86400000;
 
 function json(body, status = 200, headers = {}) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
@@ -7,6 +8,12 @@ function json(body, status = 200, headers = {}) {
 
 function day() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+
+function timeout(ms) {
+  // AbortSignal.timeout은 최신 Cloudflare Workers 런타임에서 지원됩니다.
+  // 지원되지 않는 환경에서도 요청 자체가 깨지지 않도록 방어합니다.
+  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(ms) : undefined;
 }
 
 async function sign(value, secret) {
@@ -51,6 +58,22 @@ async function init(db) {
   }
 }
 
+// 같은 워커 인스턴스(isolate)에서는 스키마 확인을 한 번만 한다.
+// 요청마다 CREATE TABLE/PRAGMA/ALTER를 반복하면 D1 서브리퀘스트가 쌓여
+// 함수가 플랫폼 한도에 걸리고, JSON 대신 HTML 오류 페이지가 나가게 된다.
+let schemaReady = null;
+let schemaDb = null;
+function ensureSchema(db) {
+  if (schemaReady && schemaDb === db) return schemaReady;
+  schemaDb = db;
+  schemaReady = init(db).catch(error => {
+    schemaReady = null;
+    schemaDb = null;
+    throw error;
+  });
+  return schemaReady;
+}
+
 function readableText(html) {
   const description = [...html.matchAll(/<meta\b[^>]*>/gi)].filter(match => /(?:name|property)=["'](?:description|og:description)["']/i.test(match[0]))
     .map(match => decodeXml(match[0].match(/\bcontent=["']([^"']+)["']/i)?.[1] || '')).filter(Boolean);
@@ -80,7 +103,7 @@ function comparable(value) {
 
 async function findOriginal(row) {
   const query = 'https://www.bing.com/news/search?format=rss&mkt=ko-KR&q=' + encodeURIComponent(row.title);
-  const response = await fetch(query, { signal: AbortSignal.timeout(9000) });
+  const response = await fetch(query, { signal: timeout(9000) });
   if (!response.ok) return '';
   const xml = await response.text();
   const wanted = comparable(row.title);
@@ -98,7 +121,7 @@ async function sourceText(row) {
   if (!url) throw new Error('원문 주소를 자동으로 찾지 못했습니다. 아래 칸에 원문을 붙여 넣어 주세요.');
   const parsed = new URL(url);
   if (parsed.protocol !== 'https:' || !/^[a-z\d.-]+$/i.test(parsed.hostname)) throw new Error('원문 주소가 올바르지 않습니다.');
-  const response = await fetch(url, { signal: AbortSignal.timeout(12000), redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (compatible; JeongeupCultureNews/1.0)' } });
+  const response = await fetch(url, { signal: timeout(12000), redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (compatible; JeongeupCultureNews/1.0)' } });
   if (!response.ok || !response.headers.get('content-type')?.includes('html')) throw new Error('원문 내용을 읽을 수 없습니다. 아래 칸에 원문을 붙여 넣어 주세요.');
   const html = (await response.text()).slice(0, 300000);
   const content = readableText(html);
@@ -134,6 +157,7 @@ function decodeXml(value) {
       return codepoint > 0 && codepoint <= 0x10ffff && !(codepoint >= 0xd800 && codepoint <= 0xdfff)
         ? String.fromCodePoint(codepoint) : entity;
     })
+    .replace(/&nbsp;/g, ' ').replace(/&middot;/g, '·').replace(/&hellip;/g, '…')
     .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'");
 }
 
@@ -141,53 +165,130 @@ function tag(xml, name) {
   return decodeXml(xml.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${name}>`, 'i'))?.[1] || '').trim();
 }
 
-async function refresh(db, ai) {
-  const url = 'https://news.google.com/rss/search?q=' + encodeURIComponent('정읍 when:2d') + '&hl=ko&gl=KR&ceid=KR:ko';
-  const response = await fetch(url, { headers: { 'User-Agent': 'JeongeupCultureNews/1.0' }, signal: AbortSignal.timeout(10000) });
-  if (!response.ok) throw new Error('기사 검색에 실패했습니다.');
-  const xml = await response.text();
-  const candidates = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 60).map(m => {
-    const body = m[1];
+const FEEDS = [
+  {
+    name: 'Google News',
+    url: keyword => 'https://news.google.com/rss/search?q=' + encodeURIComponent(keyword + ' when:2d') + '&hl=ko&gl=KR&ceid=KR:ko'
+  },
+  {
+    name: 'Bing News',
+    url: keyword => 'https://www.bing.com/news/search?format=rss&mkt=ko-KR&q=' + encodeURIComponent(keyword)
+  }
+];
+
+function parseFeed(xml) {
+  const items = [...xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)].slice(0, 80).map(match => {
+    const body = match[1];
     const fullTitle = tag(body, 'title');
-    const source = tag(body, 'source') || fullTitle.split(' - ').pop() || '언론사';
-    const title = fullTitle.endsWith(' - ' + source) ? fullTitle.slice(0, -source.length - 3) : fullTitle;
+    const link = tag(body, 'link');
+    const url = publisherUrl(link) || (/^https:\/\//.test(link) ? link : '');
+    let source = tag(body, 'source');
+    let title = fullTitle;
+    if (source && title.endsWith(' - ' + source)) title = title.slice(0, -source.length - 3);
+    // 언론사 표기가 없는 피드는 제목 끝의 " - 언론사"에서 가져오고,
+    // 그것도 없으면 원문 주소의 도메인을 쓴다. (제목 전체를 언론사로 쓰지 않도록)
+    if (!source) {
+      const parts = fullTitle.split(/\s+-\s+/);
+      if (parts.length > 1 && parts[parts.length - 1].length <= 20) {
+        source = parts.pop();
+        title = parts.join(' - ');
+      }
+    }
+    if (!source && url) {
+      try { source = new URL(url).hostname.replace(/^www\./, ''); } catch { source = ''; }
+    }
     const published = new Date(tag(body, 'pubDate'));
-    return { title, source, url: tag(body, 'link'), published_at: Number.isNaN(published.valueOf()) ? '' : published.toISOString() };
-  }).filter(x => x.title.includes('정읍') && x.published_at && /^https:\/\//.test(x.url));
+    return {
+      title: title.trim(),
+      source: source.trim() || '언론사',
+      url,
+      published_at: Number.isNaN(published.valueOf()) ? '' : published.toISOString()
+    };
+  });
+  return items.filter(item => item.title.includes('정읍') && item.published_at && item.url);
+}
+
+async function fetchCandidates() {
+  const errors = [];
+  for (const feed of FEEDS) {
+    try {
+      const response = await fetch(feed.url('정읍'), {
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; JeongeupCultureNews/1.0)', 'Accept': 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8' },
+        signal: timeout(10000)
+      });
+      if (!response.ok) { errors.push(`${feed.name} HTTP ${response.status}`); continue; }
+      const xml = await response.text();
+      if (!/<(?:rss|feed|rdf:RDF)\b/i.test(xml)) { errors.push(`${feed.name} 응답이 XML이 아님`); continue; }
+      const items = parseFeed(xml);
+      if (items.length) return { items, errors, feed: feed.name };
+      errors.push(`${feed.name} 기사 없음`);
+    } catch (error) {
+      errors.push(`${feed.name} ${String(error?.name === 'TimeoutError' ? '응답 시간 초과' : error?.message || error)}`);
+    }
+  }
+  throw new Error('기사 검색에 실패했습니다.' + (errors.length ? ` (${errors.join(', ')})` : ''));
+}
+
+async function refresh(db, ai) {
+  const { items, errors, feed } = await fetchCandidates();
+
+  // 최근 3일 이내, 같은 주소는 한 번만 남긴다.
+  const since = Date.now() - CANDIDATE_WINDOW_MS;
+  const seen = new Set();
+  const candidates = [];
+  for (const item of items) {
+    if (new Date(item.published_at).valueOf() < since) continue;
+    if (seen.has(item.url)) continue;
+    seen.add(item.url);
+    candidates.push(item);
+    if (candidates.length >= 40) break;
+  }
+  if (!candidates.length) throw new Error('최근 3일 안의 정읍 기사를 찾지 못했습니다. 잠시 후 다시 시도해 주세요.');
+
   let ranked = candidates;
   let usedAi = false;
-  if (ai && candidates.length) {
+  if (ai) {
     try {
       const result = await ai.run('@cf/meta/llama-3.1-8b-instruct-fp8', {
         messages: [
           { role: 'system', content: '정읍 지역 뉴스 편집자입니다. 제공된 제목만 보고 지역 주민의 관심도가 높고 서로 다른 이슈의 기사 3개를 고르세요. 사실을 만들지 말고 번호 3개만 쉼표로 출력하세요.' },
-          { role: 'user', content: candidates.map((x, i) => `${i + 1}. ${x.title} (${x.source})`).join('\n') }
+          { role: 'user', content: candidates.map((item, index) => `${index + 1}. ${item.title} (${item.source})`).join('\n') }
         ], max_tokens: 50
       });
       const numbers = (String(result.response || '').match(/\d+/g) || []).map(Number).filter(n => n >= 1 && n <= candidates.length);
       if (new Set(numbers).size >= 3) {
-        ranked = [...new Set(numbers)].map(n => candidates[n - 1]).concat(candidates.filter((_, i) => !numbers.includes(i + 1)));
+        ranked = [...new Set(numbers)].map(n => candidates[n - 1]).concat(candidates.filter((_, index) => !numbers.includes(index + 1)));
         usedAi = true;
       }
-    } catch (error) { console.error('AI 추천 실패', error); }
+    } catch (error) {
+      console.error('AI 추천 실패', error);
+      errors.push('AI 추천 건너뜀');
+    }
   }
-  for (const item of ranked) {
-    await db.prepare('INSERT OR IGNORE INTO news_items (title, source, url, published_at) VALUES (?, ?, ?, ?)')
-      .bind(item.title, item.source, item.url, item.published_at).run();
+
+  // 후보는 한 번의 D1 batch로 넣는다. (후보마다 await하면 서브리퀘스트·CPU 한도를 넘겨
+  // 500 HTML 오류 페이지가 나가던 원인 중 하나였다.)
+  const statements = ranked.map(item => db.prepare('INSERT OR IGNORE INTO news_items (title, source, url, published_at) VALUES (?, ?, ?, ?)')
+    .bind(item.title, item.source, item.url, item.published_at));
+  let added = 0;
+  for (let index = 0; index < statements.length; index += 20) {
+    const results = await db.batch(statements.slice(index, index + 20));
+    for (const result of results || []) added += Number(result?.meta?.changes || 0);
   }
-  return { count: ranked.length, usedAi };
+
+  return { count: ranked.length, added, usedAi, feed, warnings: errors };
 }
 
-export async function onRequest({ request, env }) {
+async function handle({ request, env }) {
   if (!env.ds || !env.NEWS_ADMIN_PASSWORD || env.NEWS_ADMIN_PASSWORD.length < 16) return json({ error: '서버 설정이 필요합니다.' }, 503);
-  await init(env.ds);
+  await ensureSchema(env.ds);
   const currentDay = day();
   if (request.method === 'GET') {
     if (!await authorized(request, env)) return json({ authenticated: false }, 401);
     const active = await env.ds.prepare('SELECT MAX(approved_day) AS day FROM news_items WHERE approved_day IS NOT NULL').first();
     const activeDay = active?.day || null;
     const { results = [] } = await env.ds.prepare('SELECT id, title, source, url, published_at, approved_day, featured_order FROM news_items WHERE published_at >= ? ORDER BY CASE WHEN approved_day = ? THEN 0 ELSE 1 END, featured_order, published_at DESC LIMIT 120')
-      .bind(new Date(Date.now() - 3 * 86400000).toISOString(), activeDay).all();
+      .bind(new Date(Date.now() - CANDIDATE_WINDOW_MS).toISOString(), activeDay).all();
     return json({ authenticated: true, day: currentDay, activeDay, news: results });
   }
   if (request.method !== 'POST') return json({ error: '허용되지 않은 요청' }, 405);
@@ -214,7 +315,7 @@ export async function onRequest({ request, env }) {
   if (data.action === 'logout') return json({ ok: true }, 200, { 'Set-Cookie': `${cookieName}=; Path=/api/news-admin; HttpOnly; Secure; SameSite=Strict; Max-Age=0` });
   if (data.action === 'refresh') {
     try { return json({ ok: true, ...await refresh(env.ds, env.AI) }); }
-    catch (error) { return json({ error: String(error.message || error) }, 502); }
+    catch (error) { console.error('후보 갱신 실패', error); return json({ error: String(error?.message || error) }, 502); }
   }
   if (data.action === 'draft') {
     const id = Number(data.id);
@@ -222,14 +323,14 @@ export async function onRequest({ request, env }) {
     const suppliedText = String(data.sourceText || '').trim();
     if (suppliedText && (suppliedText.length < 250 || suppliedText.length > 10000)) return json({ error: '원문 내용을 250~10,000자로 입력해 주세요.' }, 400);
     const row = await env.ds.prepare('SELECT id, title, source, url, published_at FROM news_items WHERE id = ? AND published_at >= ?')
-      .bind(id, new Date(Date.now() - 3 * 86400000).toISOString()).first();
+      .bind(id, new Date(Date.now() - CANDIDATE_WINDOW_MS).toISOString()).first();
     if (!row) return json({ error: '기사 후보를 다시 선택해 주세요.' }, 404);
     try {
       const article = await draft(row, env.AI, suppliedText);
       await env.ds.prepare('UPDATE news_items SET article_title = ?, article_summary = ?, article_body = ?, article_reviewed = 0, url = ? WHERE id = ?')
         .bind(article.title, article.summary, article.body, article.sourceUrl, id).run();
       return json({ ok: true, article });
-    } catch (error) { return json({ error: String(error.message || error) }, 422); }
+    } catch (error) { return json({ error: String(error?.message || error) }, 422); }
   }
   if (data.action === 'save') {
     const id = Number(data.id);
@@ -246,7 +347,7 @@ export async function onRequest({ request, env }) {
   if (data.action === 'publish') {
     const ids = data.ids;
     if (!Array.isArray(ids) || ids.length !== 3 || new Set(ids).size !== 3 || ids.some(id => !Number.isSafeInteger(id) || id < 1)) return json({ error: '서로 다른 기사 3개를 선택하세요.' }, 400);
-    const rows = await env.ds.prepare('SELECT id FROM news_items WHERE id IN (?, ?, ?) AND published_at >= ?').bind(...ids, new Date(Date.now() - 3 * 86400000).toISOString()).all();
+    const rows = await env.ds.prepare('SELECT id FROM news_items WHERE id IN (?, ?, ?) AND published_at >= ?').bind(...ids, new Date(Date.now() - CANDIDATE_WINDOW_MS).toISOString()).all();
     if (rows.results?.length !== 3) return json({ error: '최근 기사 후보 3개를 다시 선택해 주세요.' }, 400);
     await env.ds.batch([
       env.ds.prepare('UPDATE news_items SET approved_day = NULL, featured_order = 99 WHERE approved_day IS NOT NULL'),
@@ -255,4 +356,16 @@ export async function onRequest({ request, env }) {
     return json({ ok: true, day: currentDay });
   }
   return json({ error: '알 수 없는 작업' }, 400);
+}
+
+export async function onRequest(context) {
+  // 마지막 안전망: 어떤 예외가 나도 HTML 오류 페이지 대신 JSON을 돌려준다.
+  // (예전에는 이 바깥에서 난 오류가 Cloudflare의 HTML 500 페이지로 나가
+  //  관리자 화면에서 "Unexpected token '<'"로 보였다.)
+  try {
+    return await handle(context);
+  } catch (error) {
+    console.error('news-admin 처리 실패', error);
+    return json({ error: '서버가 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.' }, 500);
+  }
 }
