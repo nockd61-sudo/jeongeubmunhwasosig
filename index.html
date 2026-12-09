@@ -1174,6 +1174,34 @@
       white-space: nowrap;
     }
     .partner-inquiry:hover, .partner-inquiry:focus-visible { background: var(--brand); color: #fff; }
+    .partner-inquiry-box {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 6px;
+    }
+    .partner-inquiry-mail {
+      margin: 0;
+      color: var(--muted);
+      font-size: .8rem;
+      line-height: 1.5;
+      text-align: right;
+      word-break: break-all;
+    }
+    .partner-inquiry-mail a { color: var(--brand-dark); font-weight: 600; text-decoration: none; }
+    .partner-inquiry-mail a:hover, .partner-inquiry-mail a:focus-visible { text-decoration: underline; }
+    .inquiry-mail-note {
+      margin: 14px 0 0;
+      padding: 12px 14px;
+      border: 1px solid #e3dcff;
+      border-radius: 12px;
+      background: #f7f5ff;
+      color: #444;
+      font-size: .88rem;
+      line-height: 1.6;
+    }
+    .inquiry-mail-note a { color: var(--brand-dark); font-weight: 700; text-decoration: none; word-break: break-all; }
+    .inquiry-mail-note a:hover, .inquiry-mail-note a:focus-visible { text-decoration: underline; }
     .partner-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
@@ -1229,6 +1257,8 @@
     @media (max-width: 560px) {
       .partner-grid { grid-template-columns: 1fr; }
       .partner-inquiry { width: 100%; text-align: center; }
+      .partner-inquiry-box { align-items: stretch; }
+      .partner-inquiry-mail { text-align: center; }
     }
 
 </style>
@@ -1289,7 +1319,10 @@
         <h2 id="partnerBannerTitle">지역 문화·상가 파트너</h2>
         <p class="partner-lead">정읍의 상가·행사·모임 소식을 배너로 소개합니다.</p>
       </div>
-      <a class="partner-inquiry" href="/terms.html#ad">배너·제휴 문의</a>
+      <div class="partner-inquiry-box">
+        <a class="partner-inquiry" href="mailto:nockd61@gmail.com?subject=%5B%EC%A0%95%EC%9D%8D%EB%AC%B8%ED%99%94%EC%86%8C%EC%8B%9D%5D%20%EB%B0%B0%EB%84%88%C2%B7%EC%A0%9C%ED%9C%B4%20%EB%AC%B8%EC%9D%98">✉ 배너·제휴 문의</a>
+        <p class="partner-inquiry-mail">문의 이메일 <a href="mailto:nockd61@gmail.com?subject=%5B%EC%A0%95%EC%9D%8D%EB%AC%B8%ED%99%94%EC%86%8C%EC%8B%9D%5D%20%EB%B0%B0%EB%84%88%C2%B7%EC%A0%9C%ED%9C%B4%20%EB%AC%B8%EC%9D%98">nockd61@gmail.com</a> · <a href="/terms#ad">자세한 안내</a></p>
+      </div>
     </div>
     <div class="partner-grid">
       <div class="partner-slot">
@@ -1388,6 +1421,7 @@
       <div class="panel" id="noticeListPanel">
         <h3>등록된 공지</h3>
         <div class="notice-list" id="noticeList"></div>
+        <p class="inquiry-mail-note">배너·제휴, 게시글 삭제·수정 등 문의는 <a href="mailto:nockd61@gmail.com?subject=%5B%EC%A0%95%EC%9D%8D%EB%AC%B8%ED%99%94%EC%86%8C%EC%8B%9D%5D%20%EB%AC%B8%EC%9D%98">nockd61@gmail.com</a> 으로 이메일을 보내 주세요. 확인 후 답변드립니다.</p>
       </div>
     </div>
   </div>
@@ -1617,8 +1651,8 @@
       <nav class="footer-links" aria-label="사이트 안내">
         <a href="/privacy">개인정보처리방침</a>
         <a href="/terms">이용약관</a>
-        <a href="/terms.html#ad">광고·제휴 안내</a>
-        <button type="button" data-open="noticeModal">문의·공지사항</button>
+        <a href="/terms#ad">광고·제휴 안내</a>
+        <a href="mailto:nockd61@gmail.com?subject=%5B%EC%A0%95%EC%9D%8D%EB%AC%B8%ED%99%94%EC%86%8C%EC%8B%9D%5D%20%EB%AC%B8%EC%9D%98">이메일 문의</a>
       </nav>
       <p class="footer-note">게시글과 사진의 저작권은 작성자에게 있습니다. 뉴스는 원문 출처를 표시하고, 광고 영역에는 "광고" 표시를 합니다.</p>
       <!-- 애드센스: 승인 후 발급받은 광고 단위 코드를 아래 광고 슬롯 안에 붙여넣으세요. -->

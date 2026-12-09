@@ -97,6 +97,28 @@
       margin: 16px 0;
       font-size: .93rem;
     }
+    .contact {
+      background: #f7f5ff;
+      border: 1px solid #e3dcff;
+      border-radius: 14px;
+      padding: 16px 18px;
+      margin: 14px 0 18px;
+      font-size: .93rem;
+    }
+    .contact-actions { margin: 12px 0 0; }
+    .contact-mail {
+      display: inline-block;
+      border: 1px solid var(--brand);
+      border-radius: 999px;
+      padding: 9px 18px;
+      background: var(--brand);
+      color: #fff;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .contact-mail:hover, .contact-mail:focus-visible { background: var(--brand-dark); border-color: var(--brand-dark); color: #fff; }
+    .contact-address { margin: 10px 0 0; color: #3a3a3a; }
+    .contact-address a { color: var(--brand-dark); font-weight: 700; word-break: break-all; }
     table { width: 100%; border-collapse: collapse; margin: 12px 0 18px; font-size: .92rem; }
     th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
     th { background: #f6f6f9; font-weight: 700; }
@@ -236,7 +258,7 @@
     <ul>
       <li>자신이 올린 게시글과 이미지의 열람·정정·삭제를 요청할 수 있습니다.</li>
       <li>개인정보 처리에 대한 문의와 이의 제기를 할 수 있습니다.</li>
-      <li>요청은 사이트의 <strong>공지사항</strong> 메뉴를 통해 남겨 주시면, 확인 후 지체 없이 처리해 드립니다.</li>
+      <li>요청은 문의 이메일(<a href="mailto:nockd61@gmail.com?subject=%5B%EC%A0%95%EC%9D%8D%EB%AC%B8%ED%99%94%EC%86%8C%EC%8B%9D%5D%20%EC%B0%BD%EC%9E%91%EA%B8%80%20%EC%97%B4%EB%9E%8C%C2%B7%EC%82%AD%EC%A0%9C%20%EC%9A%94%EC%B2%AD">nockd61@gmail.com</a>)로 남겨 주시면, 확인 후 지체 없이 처리해 드립니다.</li>
     </ul>
 
     <h2>7. 만 14세 미만 아동</h2>
@@ -251,7 +273,14 @@
     </ul>
 
     <h2>9. 개인정보 보호 문의</h2>
-    <p>개인정보 처리에 관한 문의, 열람·삭제 요청, 불편 사항은 사이트의 <strong>공지사항</strong> 메뉴를 통해 남겨 주세요. 확인 후 순서대로 답변드립니다. 개인정보 침해에 대한 상담이 필요하면 개인정보침해신고센터(국번 없이 118) 또는 개인정보 분쟁조정위원회에 문의할 수 있습니다.</p>
+    <p>개인정보 처리에 관한 문의, 열람·삭제 요청, 불편 사항은 문의 이메일로 보내 주세요. 확인 후 순서대로 답변드립니다. 개인정보 침해에 대한 상담이 필요하면 개인정보침해신고센터(국번 없이 118) 또는 개인정보 분쟁조정위원회에 문의할 수 있습니다.</p>
+    <div class="contact">
+      <strong>개인정보 보호 문의</strong>
+      <p class="contact-address">이메일 <a href="mailto:nockd61@gmail.com?subject=%5B%EC%A0%95%EC%9D%8D%EB%AC%B8%ED%99%94%EC%86%8C%EC%8B%9D%5D%20%EA%B0%9C%EC%9D%B8%EC%A0%95%EB%B3%B4%20%EB%AC%B8%EC%9D%98">nockd61@gmail.com</a> (주소를 복사해 쓰셔도 됩니다)</p>
+      <p class="contact-actions">
+        <a class="contact-mail" href="mailto:nockd61@gmail.com?subject=%5B%EC%A0%95%EC%9D%8D%EB%AC%B8%ED%99%94%EC%86%8C%EC%8B%9D%5D%20%EA%B0%9C%EC%9D%B8%EC%A0%95%EB%B3%B4%20%EB%AC%B8%EC%9D%98">✉ 메일 보내기</a>
+      </p>
+    </div>
 
     <h2>10. 방침의 변경</h2>
     <p>이 방침이 바뀌면 시행일과 바뀐 내용을 이 페이지에 미리 알립니다. 중요한 변경은 공지사항에도 함께 안내합니다.</p>
@@ -269,6 +298,7 @@
       <a href="/privacy" aria-current="page">개인정보처리방침</a>
       <a href="/terms">이용약관</a>
       <a href="/terms#ad">광고·제휴 문의</a>
+      <a href="mailto:nockd61@gmail.com?subject=%5B%EC%A0%95%EC%9D%8D%EB%AC%B8%ED%99%94%EC%86%8C%EC%8B%9D%5D%20%EB%AC%B8%EC%9D%98">이메일 문의</a>
     </div>
     <div class="copy">정읍문화소식 · 정읍의 문화행사, 전시, 공연, 체험, 기록을 시민이 함께 올리고 공유하는 공간</div>
   </div>
