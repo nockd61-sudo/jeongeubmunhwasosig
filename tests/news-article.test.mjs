@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { onRequest } from '../functions/_middleware.js';
 import { onRequestGet as newsApi } from '../functions/api/news.js';
-import { composeFromRow, normalizeArticle } from '../functions/_lib/news-article.js';
+import { composeFromRow, normalizeArticle, AI_REVIEWED_NOTICE, BASIC_INFO_NOTICE } from '../functions/_lib/news-article.js';
 
 const SHELL = readFileSync(new URL('../news-article.html', import.meta.url), 'utf8');
 
@@ -78,6 +78,7 @@ test('본문 컬럼이 모두 비어 있어도 게시된 기사 페이지는 200
   assert.doesNotMatch(html, />null</, '컬럼이 비었다고 null을 출력하면 안 된다');
   const articleHtml = html.match(/<article id="article">([\s\S]*?)<\/article>/)[1];
   assert.doesNotMatch(articleHtml, /AI가 원문을 바탕으로/, '본문 초안이 없는데 AI 검토 문구를 쓰면 안 된다');
+  assert.ok(articleHtml.includes(`<footer>${BASIC_INFO_NOTICE} 출처: `), '원문 메타로 정리한 글에는 기본 정보 안내를 보여 준다');
 });
 
 test('원문 이미지가 있으면 본문 위에 보여 주고 og:image에도 쓴다', async () => {
@@ -101,6 +102,34 @@ test('관리자가 검토해 저장한 본문이 있으면 그 본문과 AI 검�
   assert.match(html, /<div id="body"><p>정읍시가 2027년 마을기업 지정에 참여할 기업을 모집한다\.<\/p><p>신청은 정읍시청에서 받는다\.<\/p><\/div>/);
   assert.match(html, /AI가 원문을 바탕으로 작성하고 관리자가 검토한 글입니다\./);
   assert.doesNotMatch(html, /<figure class="article-image"/);
+});
+
+test('기본 문구로 채워 저장한 본문(article_reviewed=1)에는 AI 문구 대신 기본 정보 안내를 보여 준다', async () => {
+  const composed = composeFromRow({ ...BASE_ROW, article_body: '' });
+  const row = {
+    ...BASE_ROW,
+    article_title: composed.title,
+    article_summary: composed.summary,
+    article_body: composed.body,
+    article_image: '',
+    article_reviewed: 1
+  };
+  const html = await (await onRequest(context('https://www.jeongeup-art.com/news-article?id=2229', fakeDb({ article: row })))).text();
+  assert.ok(html.includes(`<footer>${BASIC_INFO_NOTICE} 출처: `));
+  assert.doesNotMatch(html, /AI가 원문을 바탕으로/, '기본 문구는 AI가 쓴 글이 아니다');
+});
+
+test('관리자 검토 전 초안(article_reviewed=0)에는 AI 작성 문구를 내지 않는다', async () => {
+  const db = fakeDb({ article: {
+    ...BASE_ROW,
+    article_title: '정읍, 내년 마을기업 참여기업 모집',
+    article_summary: '정읍시가 2027년 마을기업 참여기업을 모집한다.',
+    article_body: '정읍시가 2027년 마을기업 지정에 참여할 기업을 모집한다.\n\n신청은 정읍시청에서 받는다.',
+    article_reviewed: 0
+  } });
+  const html = await (await onRequest(context('https://www.jeongeup-art.com/news-article?id=2229', db))).text();
+  assert.doesNotMatch(html, /AI가 원문을 바탕으로/);
+  assert.ok(html.includes('<footer>출처: '), '초안에는 안내 문구 없이 출처만 보여 준다');
 });
 
 test('없는 기사 번호는 404와 noindex를 돌려준다', async () => {
@@ -156,9 +185,37 @@ test('공개 뉴스 API: 본문이 없어도 게시된 기사 상세를 200으�
   assert.match(article.body, /아시아통신에서 2026년 12월 19일/);
   assert.equal(article.hasBody, false);
   assert.equal(article.reviewed, false);
+  assert.equal(article.composed, true);
+  assert.equal(article.ai_reviewed, false);
+  assert.equal(article.notice, BASIC_INFO_NOTICE);
   assert.equal(article.source_url, BASE_ROW.url);
   assert.equal(article.approved_day, '2026-12-21');
   assert.equal(article.image, '');
+});
+
+test('공개 뉴스 API: 기본 문구로 저장한 본문은 AI 작성이 아닌 기본 정보 글로 구분한다', async () => {
+  const composed = composeFromRow({ ...BASE_ROW, article_body: '' });
+  const row = {
+    ...BASE_ROW,
+    article_title: composed.title,
+    article_summary: composed.summary,
+    article_body: composed.body,
+    article_reviewed: 1
+  };
+  const db = {
+    prepare() {
+      return { bind() { return { async first() { return row; } }; } };
+    }
+  };
+  const response = await newsApi({ env: { ds: db }, request: new Request('https://www.jeongeup-art.com/api/news?id=2229') });
+  assert.equal(response.status, 200);
+  const { article } = await response.json();
+  assert.equal(article.reviewed, true);
+  assert.equal(article.hasBody, true);
+  assert.equal(article.composed, true);
+  assert.equal(article.ai_reviewed, false);
+  assert.equal(article.notice, BASIC_INFO_NOTICE);
+  assert.notEqual(article.notice, AI_REVIEWED_NOTICE);
 });
 
 test('공개 뉴스 API: 없는 기사는 404', async () => {

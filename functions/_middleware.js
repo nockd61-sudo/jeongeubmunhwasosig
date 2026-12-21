@@ -258,8 +258,8 @@ function buildArticleHtml(article) {
   }
 
   const footer = [];
-  if (article.reviewed && article.hasBody) {
-    footer.push('AI가 원문을 바탕으로 작성하고 관리자가 검토한 글입니다. ');
+  if (article.notice) {
+    footer.push(`${article.notice} `);
   }
   footer.push('출처: ');
   if (/^https:\/\//i.test(sourceUrl)) {

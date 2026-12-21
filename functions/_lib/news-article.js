@@ -8,11 +8,18 @@
  * article_* 컬럼이 비어 있어도(예: 후보를 고르자마자 게시한 기사) 페이지가 비지 않도록,
  * 제목·요약·본문을 기존 행에 들어 있는 사실만으로 안전하게 대신 채운다.
  * 없는 사실이나 추측은 넣지 않는다.
+ *
+ * 본문 출처 구분: 저장된 본문이 '기본 문구로 채우기'(compose)가 만든 문구와 같거나
+ * 본문 컬럼이 비어 있으면 AI가 쓴 글이 아니라 원문 메타로 정리한 글이다.
+ * article_reviewed=1 이어도(=관리자가 저장했어도) 기본 문구와 같은 본문에는
+ * AI 작성 문구를 쓰지 않는다. 별도 출처 컬럼 없이 본문 내용으로 구분한다.
  */
 
 export const SITE_ORIGIN = 'https://www.jeongeup-art.com';
 export const SITE_NAME = '정읍문화소식';
 export const DEFAULT_OG_IMAGE = `${SITE_ORIGIN}/og-image.jpg`;
+export const AI_REVIEWED_NOTICE = 'AI가 원문을 바탕으로 작성하고 관리자가 검토한 글입니다.';
+export const BASIC_INFO_NOTICE = '원문 보도의 제목·언론사·게재일 등 기본 정보를 정리한 글입니다.';
 
 export function cleanText(value) {
   return String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -111,6 +118,26 @@ export function articleBody(row) {
   return String(row.article_body ?? '').trim() || defaultArticleBody(row);
 }
 
+/** 줄바꿈 형식과 줄 끝 공백만 맞춰 본문을 비교한다. */
+function comparableBody(value) {
+  return String(value ?? '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/\s+$/g, ''))
+    .join('\n')
+    .trim();
+}
+
+/**
+ * 저장된 본문이 없거나, '기본 문구로 채우기'가 만든 문구와 같으면 true.
+ * 원문 메타만으로 자동 생성된 기본 문구라는 뜻이다.
+ */
+export function usesDefaultBody(row) {
+  const stored = comparableBody(row.article_body);
+  if (!stored) return true;
+  return stored === comparableBody(defaultArticleBody(row));
+}
+
 /**
  * 관리자 '기본 문구로 채우기'에서 저장할 제목·요약·본문.
  * 이미 들어 있는 article_* 값은 그대로 두고, 빈 칸만 기존 메타로 채운다.
@@ -126,13 +153,23 @@ export function composeFromRow(row) {
 /** 공개 API 응답과 서버 렌더링에 공통으로 쓰는 기사 모양. */
 export function normalizeArticle(row) {
   const rawBody = String(row.article_body ?? '').trim();
+  const reviewed = Number(row.article_reviewed || 0) === 1;
+  const composed = usesDefaultBody(row);
+  // AI 초안을 바탕으로 관리자가 검토해 저장한 본문에만 AI 작성 문구를 쓴다.
+  const aiReviewed = reviewed && Boolean(rawBody) && !composed;
+  let notice = '';
+  if (aiReviewed) notice = AI_REVIEWED_NOTICE;
+  else if (composed) notice = BASIC_INFO_NOTICE;
   return {
     id: Number(row.id),
     title: articleTitle(row),
     summary: articleSummary(row),
     body: rawBody || defaultArticleBody(row),
     hasBody: Boolean(rawBody),
-    reviewed: Number(row.article_reviewed || 0) === 1,
+    reviewed,
+    composed,
+    ai_reviewed: aiReviewed,
+    notice,
     source: articleSource(row),
     source_url: articleSourceUrl(row),
     published_at: cleanText(row.published_at),
