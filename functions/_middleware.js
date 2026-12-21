@@ -8,20 +8,28 @@
  * 어떤 단계에서 실패하더라도 원래 문서를 그대로 내려보내 사이트가 깨지지 않게 한다.
  */
 
-const SITE_ORIGIN = 'https://www.jeongeup-art.com';
-const SITE_NAME = '정읍문화소식';
-const DEFAULT_OG_IMAGE = `${SITE_ORIGIN}/og-image.jpg`;
+import {
+  SITE_ORIGIN,
+  SITE_NAME,
+  DEFAULT_OG_IMAGE,
+  normalizeArticle,
+  cleanText,
+  escapeHtml,
+  truncate,
+  kstDay
+} from './_lib/news-article.js';
+
 const SEO_META_TOKEN = '<!--SEO_META-->';
 const ARTICLE_PATHS = new Set(['/news-article', '/news-article.html']);
 
-const ARTICLE_SQL = `SELECT id, article_title AS title, article_summary AS summary, article_body AS body,
-  source, url AS source_url, published_at, approved_day
-  FROM news_items
-  WHERE id = ? AND approved_day IS NOT NULL AND article_body IS NOT NULL`;
+// article_body(본문)가 비어 있어도 기사 상세 페이지를 보여 준다.
+// 예전에는 article_body IS NOT NULL을 요구해, 본문 초안을 만들지 않은 게시 기사가 모두 404였다.
+const ARTICLE_SQL = `SELECT * FROM news_items
+  WHERE id = ? AND approved_day IS NOT NULL`;
 
 const SITEMAP_SQL = `SELECT id, published_at, approved_day
   FROM news_items
-  WHERE approved_day IS NOT NULL AND article_body IS NOT NULL
+  WHERE approved_day IS NOT NULL
   ORDER BY featured_order ASC, approved_day DESC, published_at DESC`;
 
 export async function onRequest(context) {
@@ -69,7 +77,7 @@ async function sitemapResponse(context) {
     for (const row of results) {
       const id = Number(row?.id);
       if (!Number.isSafeInteger(id) || id < 1) continue;
-      const lastmod = isoDateOnly(row.published_at) || isoDateOnly(row.approved_day);
+      const lastmod = kstDay(row.published_at) || kstDay(row.approved_day);
       entries.push({
         loc: `${SITE_ORIGIN}/news-article?id=${id}`,
         lastmod,
@@ -144,11 +152,11 @@ async function articleResponse(context) {
     return htmlResponse(renderNotFound(html), 404, pageHeaders, 'no-store');
   }
 
-  let article = null;
+  let row = null;
   let lookupFailed = false;
   try {
     if (!env || !env.ds) throw new Error('D1 바인딩 ds가 없습니다.');
-    article = await env.ds.prepare(ARTICLE_SQL).bind(id).first();
+    row = await env.ds.prepare(ARTICLE_SQL).bind(id).first();
   } catch (error) {
     lookupFailed = true;
     console.error('기사 SEO 조회 실패', error);
@@ -159,10 +167,11 @@ async function articleResponse(context) {
     return htmlResponse(html, 200, pageHeaders, 'public, max-age=0, must-revalidate');
   }
 
-  if (!article || !article.title) {
+  if (!row || (!cleanText(row.title) && !cleanText(row.article_title))) {
     return htmlResponse(renderNotFound(html), 404, pageHeaders, 'no-store');
   }
 
+  const article = normalizeArticle({ ...row, id });
   return htmlResponse(renderArticle(html, article, id), 200, pageHeaders, 'public, max-age=60, s-maxage=300');
 }
 
@@ -196,19 +205,20 @@ function renderArticle(html, article, id) {
   const canonical = `${SITE_ORIGIN}/news-article?id=${id}`;
   const pageTitle = `${title} | ${SITE_NAME}`;
   const published = isoDateTime(article.published_at, article.approved_day);
+  const image = article.image || DEFAULT_OG_IMAGE;
 
   const meta = buildMeta({
     title: truncate(title, 110),
     description,
     canonical,
-    image: DEFAULT_OG_IMAGE,
+    image,
     published
   });
-  const jsonLd = buildJsonLd({ title, description, canonical, image: DEFAULT_OG_IMAGE, published });
+  const jsonLd = buildJsonLd({ title, description, canonical, image, published });
 
   let output = html
     .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(pageTitle)}</title>`)
-    .replace(/<article id="article">[\s\S]*?<\/article>/i, `<article id="article">${buildArticleHtml(article)}</article>`);
+    .replace(/<article id="article">[\s\S]*?<\/article>/i, `<article id="article">${buildArticleHtml({ ...article, title, summary })}</article>`);
 
   output = insertMeta(output, `${meta}\n  ${jsonLd}`);
   return output;
@@ -233,13 +243,25 @@ function buildArticleHtml(article) {
   const sourceName = cleanText(article.source) || '원문';
 
   const parts = [`<h1>${escapeHtml(title)}</h1>`];
-  if (day) parts.push(`<p class="meta">${escapeHtml(SITE_NAME)} · ${escapeHtml(day)}</p>`);
+
+  const metaBits = [SITE_NAME];
+  if (day) metaBits.push(day);
+  if (article.source_day) metaBits.push(`${sourceName} 원문 게재 ${article.source_day}`);
+  parts.push(`<p class="meta">${escapeHtml(metaBits.join(' · '))}</p>`);
+
+  if (article.image) {
+    parts.push(`<figure class="article-image"><img src="${escapeHtml(article.image)}" alt="${escapeHtml(title)}" loading="lazy" referrerpolicy="no-referrer"></figure>`);
+  }
   if (summary) parts.push(`<p class="summary">${escapeHtml(summary)}</p>`);
   if (paragraphs.length) {
     parts.push(`<div id="body">${paragraphs.map((part) => `<p>${escapeHtml(part).replace(/\n/g, '<br>')}</p>`).join('')}</div>`);
   }
 
-  const footer = ['AI가 원문을 바탕으로 작성하고 관리자가 검토한 글입니다. 출처: '];
+  const footer = [];
+  if (article.reviewed && article.hasBody) {
+    footer.push('AI가 원문을 바탕으로 작성하고 관리자가 검토한 글입니다. ');
+  }
+  footer.push('출처: ');
   if (/^https:\/\//i.test(sourceUrl)) {
     footer.push(`<a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(sourceName)} 원문 보기</a>`);
   } else {
@@ -307,15 +329,6 @@ function htmlResponse(body, status, baseHeaders, cacheControl) {
  * 공용 도우미
  * ------------------------------------------------------------------ */
 
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 function xmlEscape(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -325,37 +338,12 @@ function xmlEscape(value) {
     .replace(/'/g, '&apos;');
 }
 
-function cleanText(value) {
-  return String(value ?? '').replace(/\s+/g, ' ').trim();
-}
-
-function truncate(value, max) {
-  const text = String(value ?? '');
-  if (!max || text.length <= max) return text;
-  return `${text.slice(0, max - 1).trimEnd()}…`;
-}
-
-function isoDateOnly(value) {
-  const raw = String(value ?? '').trim();
-  if (!raw) return '';
-  const direct = raw.match(/^(\d{4}-\d{2}-\d{2})/);
-  if (direct) return direct[1];
-  const date = new Date(raw);
-  if (Number.isNaN(date.valueOf())) return '';
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Seoul',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  }).format(date);
-}
-
 function isoDateTime(value, fallbackDay) {
   const raw = String(value ?? '').trim();
   if (raw) {
     const date = new Date(raw);
     if (!Number.isNaN(date.valueOf())) return date.toISOString();
   }
-  const day = isoDateOnly(fallbackDay);
+  const day = kstDay(fallbackDay);
   return day ? `${day}T00:00:00+09:00` : '';
 }
