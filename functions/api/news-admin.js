@@ -1,3 +1,5 @@
+import { composeFromRow, cleanText } from '../_lib/news-article.js';
+
 const cookieName = 'jeongeup_news_admin';
 const encoder = new TextEncoder();
 const CANDIDATE_WINDOW_MS = 3 * 86400000;
@@ -53,7 +55,7 @@ async function init(db) {
   )`).run();
   const columns = await db.prepare('PRAGMA table_info(news_items)').all();
   const names = new Set((columns.results || []).map(column => column.name));
-  for (const [name, type] of [['article_title', 'TEXT'], ['article_summary', 'TEXT'], ['article_body', 'TEXT'], ['article_reviewed', 'INTEGER NOT NULL DEFAULT 0']]) {
+  for (const [name, type] of [['article_title', 'TEXT'], ['article_summary', 'TEXT'], ['article_body', 'TEXT'], ['article_image', 'TEXT'], ['article_reviewed', 'INTEGER NOT NULL DEFAULT 0']]) {
     if (!names.has(name)) await db.prepare(`ALTER TABLE news_items ADD COLUMN ${name} ${type}`).run();
   }
 }
@@ -116,6 +118,33 @@ async function findOriginal(row) {
   return '';
 }
 
+function ogImage(html, baseUrl = '') {
+  for (const tag of String(html).matchAll(/<meta\b[^>]*>/gi)) {
+    const text = tag[0];
+    if (!/(?:property|name)=["'](?:og:image|og:image:url|og:image:secure_url|twitter:image)["']/i.test(text)) continue;
+    const content = text.match(/\bcontent=["']([^"']+)["']/i)?.[1];
+    if (!content) continue;
+    try {
+      const resolved = new URL(decodeXml(content).trim(), baseUrl || undefined);
+      if (resolved.protocol === 'https:') return resolved.href;
+    } catch { /* 다음 메타 태그를 본다 */ }
+  }
+  return '';
+}
+
+// 원문 페이지(또는 구글 뉴스 링크)에서 대표 이미지(og:image)만 가져온다. 실패하면 빈 값을 돌려준다.
+async function ogImageFromUrl(link) {
+  try {
+    const url = publisherUrl(link) || link;
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' || !/^[a-z\d.-]+$/i.test(parsed.hostname)) return '';
+    const response = await fetch(parsed.href, { signal: timeout(9000), redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (compatible; JeongeupCultureNews/1.0)' } });
+    if (!response.ok || !response.headers.get('content-type')?.includes('html')) return '';
+    const html = (await response.text()).slice(0, 200000);
+    return ogImage(html, response.url || parsed.href);
+  } catch { return ''; }
+}
+
 async function sourceText(row) {
   const url = publisherUrl(row.url) || await findOriginal(row);
   if (!url) throw new Error('원문 주소를 자동으로 찾지 못했습니다. 아래 칸에 원문을 붙여 넣어 주세요.');
@@ -126,12 +155,12 @@ async function sourceText(row) {
   const html = (await response.text()).slice(0, 300000);
   const content = readableText(html);
   if (content.length < 240) throw new Error('원문에서 확인할 정보가 부족합니다. 아래 칸에 원문을 붙여 넣어 주세요.');
-  return { content, url };
+  return { content, url, image: ogImage(html, response.url || url) };
 }
 
 async function draft(row, ai, suppliedText = '') {
   if (!ai) throw new Error('Cloudflare Workers AI 바인딩 AI를 먼저 연결해 주세요.');
-  const source = suppliedText ? { content: suppliedText, url: publisherUrl(row.url) || row.url } : await sourceText(row);
+  const source = suppliedText ? { content: suppliedText, url: publisherUrl(row.url) || row.url, image: '' } : await sourceText(row);
   const content = source.content;
   const result = await ai.run('@cf/meta/llama-3.1-8b-instruct-fp8', {
     messages: [
@@ -147,7 +176,8 @@ async function draft(row, ai, suppliedText = '') {
   const summary = String(article.summary || '').trim().slice(0, 300);
   const body = String(article.body || '').trim().slice(0, 3000);
   if (title.length < 8 || summary.length < 20 || body.length < 80) throw new Error('AI 초안의 내용이 부족합니다. 다른 기사를 선택해 주세요.');
-  return { title, summary, body, sourceUrl: source.url };
+  const image = source.image || await ogImageFromUrl(row.url);
+  return { title, summary, body, sourceUrl: source.url, image };
 }
 
 function decodeXml(value) {
@@ -285,9 +315,32 @@ async function handle({ request, env }) {
   const currentDay = day();
   if (request.method === 'GET') {
     if (!await authorized(request, env)) return json({ authenticated: false }, 401);
+    const detailId = Number(new URL(request.url).searchParams.get('id'));
+    if (Number.isSafeInteger(detailId) && detailId > 0) {
+      const row = await env.ds.prepare('SELECT * FROM news_items WHERE id = ?').bind(detailId).first();
+      if (!row) return json({ error: '기사를 찾을 수 없습니다.' }, 404);
+      return json({ article: {
+        id: row.id,
+        title: cleanText(row.article_title) || cleanText(row.title) || '',
+        originalTitle: cleanText(row.title) || '',
+        summary: cleanText(row.article_summary) || '',
+        body: row.article_body || '',
+        image: cleanText(row.article_image) || '',
+        reviewed: Number(row.article_reviewed || 0) === 1,
+        hasBody: Boolean(String(row.article_body ?? '').trim()),
+        source: row.source || '',
+        url: row.url || '',
+        published_at: row.published_at || '',
+        approved_day: row.approved_day || null
+      } });
+    }
     const active = await env.ds.prepare('SELECT MAX(approved_day) AS day FROM news_items WHERE approved_day IS NOT NULL').first();
     const activeDay = active?.day || null;
-    const { results = [] } = await env.ds.prepare('SELECT id, title, source, url, published_at, approved_day, featured_order FROM news_items WHERE published_at >= ? ORDER BY CASE WHEN approved_day = ? THEN 0 ELSE 1 END, featured_order, published_at DESC LIMIT 120')
+    const { results = [] } = await env.ds.prepare(`SELECT id, title, source, url, published_at, approved_day, featured_order,
+        article_title, article_summary, article_image, article_reviewed,
+        CASE WHEN article_body IS NOT NULL AND trim(article_body) <> '' THEN 1 ELSE 0 END AS has_body
+      FROM news_items WHERE published_at >= ? OR approved_day IS NOT NULL
+      ORDER BY CASE WHEN approved_day = ? THEN 0 ELSE 1 END, featured_order, published_at DESC LIMIT 120`)
       .bind(new Date(Date.now() - CANDIDATE_WINDOW_MS).toISOString(), activeDay).all();
     return json({ authenticated: true, day: currentDay, activeDay, news: results });
   }
@@ -322,15 +375,31 @@ async function handle({ request, env }) {
     if (!Number.isSafeInteger(id) || id < 1) return json({ error: '기사를 선택해 주세요.' }, 400);
     const suppliedText = String(data.sourceText || '').trim();
     if (suppliedText && (suppliedText.length < 250 || suppliedText.length > 10000)) return json({ error: '원문 내용을 250~10,000자로 입력해 주세요.' }, 400);
-    const row = await env.ds.prepare('SELECT id, title, source, url, published_at FROM news_items WHERE id = ? AND published_at >= ?')
-      .bind(id, new Date(Date.now() - CANDIDATE_WINDOW_MS).toISOString()).first();
-    if (!row) return json({ error: '기사 후보를 다시 선택해 주세요.' }, 404);
+    // 최근 후보뿐 아니라 이미 게시된 기사의 본문도 다시 초안으로 만들 수 있다.
+    const row = await env.ds.prepare('SELECT * FROM news_items WHERE id = ?').bind(id).first();
+    const recent = row && row.published_at >= new Date(Date.now() - CANDIDATE_WINDOW_MS).toISOString();
+    if (!row || (!recent && !row.approved_day)) return json({ error: '기사 후보를 다시 선택해 주세요.' }, 404);
     try {
       const article = await draft(row, env.AI, suppliedText);
-      await env.ds.prepare('UPDATE news_items SET article_title = ?, article_summary = ?, article_body = ?, article_reviewed = 0, url = ? WHERE id = ?')
-        .bind(article.title, article.summary, article.body, article.sourceUrl, id).run();
+      await env.ds.prepare('UPDATE news_items SET article_title = ?, article_summary = ?, article_body = ?, article_image = COALESCE(NULLIF(?, \'\'), article_image), article_reviewed = 0, url = ? WHERE id = ?')
+        .bind(article.title, article.summary, article.body, article.image || '', article.sourceUrl, id).run();
       return json({ ok: true, article });
     } catch (error) { return json({ error: String(error?.message || error) }, 422); }
+  }
+  if (data.action === 'compose') {
+    // AI 없이도 기존 행의 메타(제목·언론사·게재일·출처)만으로 기본 본문을 채운다. 없는 사실은 넣지 않는다.
+    const id = Number(data.id);
+    if (!Number.isSafeInteger(id) || id < 1) return json({ error: '기사를 선택해 주세요.' }, 400);
+    const row = await env.ds.prepare('SELECT * FROM news_items WHERE id = ?').bind(id).first();
+    if (!row) return json({ error: '기사를 찾을 수 없습니다.' }, 404);
+    if (String(row.article_body ?? '').trim() && Number(row.article_reviewed || 0) === 1) {
+      return json({ error: '이미 검토해 저장한 본문이 있습니다. 본문을 직접 고쳐 저장해 주세요.' }, 409);
+    }
+    const composed = composeFromRow({ ...row, article_body: '' });
+    const image = cleanText(row.article_image) || await ogImageFromUrl(row.url);
+    await env.ds.prepare('UPDATE news_items SET article_title = ?, article_summary = ?, article_body = ?, article_image = COALESCE(NULLIF(?, \'\'), article_image), article_reviewed = 0 WHERE id = ?')
+      .bind(composed.title, composed.summary, composed.body, image || '', id).run();
+    return json({ ok: true, article: { ...composed, image: image || '', hasBody: true, reviewed: false } });
   }
   if (data.action === 'save') {
     const id = Number(data.id);
@@ -338,8 +407,8 @@ async function handle({ request, env }) {
     const summary = String(data.summary || '').trim().slice(0, 300);
     const body = String(data.body || '').trim().slice(0, 3000);
     if (!Number.isSafeInteger(id) || title.length < 8 || summary.length < 20 || body.length < 80) return json({ error: '제목·요약·본문 내용을 확인해 주세요.' }, 400);
-    const existing = await env.ds.prepare('SELECT id, article_body FROM news_items WHERE id = ?').bind(id).first();
-    if (!existing?.article_body) return json({ error: 'AI 초안을 먼저 작성해 주세요.' }, 400);
+    const existing = await env.ds.prepare('SELECT id FROM news_items WHERE id = ?').bind(id).first();
+    if (!existing) return json({ error: '기사를 찾을 수 없습니다.' }, 404);
     await env.ds.prepare('UPDATE news_items SET article_title = ?, article_summary = ?, article_body = ?, article_reviewed = 1 WHERE id = ?')
       .bind(title, summary, body, id).run();
     return json({ ok: true });
@@ -347,11 +416,23 @@ async function handle({ request, env }) {
   if (data.action === 'publish') {
     const ids = data.ids;
     if (!Array.isArray(ids) || ids.length !== 3 || new Set(ids).size !== 3 || ids.some(id => !Number.isSafeInteger(id) || id < 1)) return json({ error: '서로 다른 기사 3개를 선택하세요.' }, 400);
-    const rows = await env.ds.prepare('SELECT id FROM news_items WHERE id IN (?, ?, ?) AND published_at >= ?').bind(...ids, new Date(Date.now() - CANDIDATE_WINDOW_MS).toISOString()).all();
+    const since = new Date(Date.now() - CANDIDATE_WINDOW_MS).toISOString();
+    const rows = await env.ds.prepare('SELECT * FROM news_items WHERE id IN (?, ?, ?) AND (published_at >= ? OR approved_day IS NOT NULL)').bind(...ids, since).all();
     if (rows.results?.length !== 3) return json({ error: '최근 기사 후보 3개를 다시 선택해 주세요.' }, 400);
+    const byId = new Map(rows.results.map(row => [Number(row.id), row]));
     await env.ds.batch([
       env.ds.prepare('UPDATE news_items SET approved_day = NULL, featured_order = 99 WHERE approved_day IS NOT NULL'),
-      ...ids.map((id, index) => env.ds.prepare('UPDATE news_items SET approved_day = ?, featured_order = ? WHERE id = ?').bind(currentDay, index + 1, id))
+      ...ids.map((id, index) => {
+        // 본문 초안이 없는 기사는 기존 메타데이터만으로 기본 본문을 함께 채워
+        // 게시 직후 기사 상세 페이지가 비지 않게 한다(관리자가 나중에 고쳐 저장 가능).
+        const composed = composeFromRow({ ...byId.get(id), article_body: '', approved_day: currentDay });
+        return env.ds.prepare(`UPDATE news_items SET approved_day = ?, featured_order = ?,
+            article_title = COALESCE(NULLIF(trim(article_title), ''), ?),
+            article_summary = COALESCE(NULLIF(trim(article_summary), ''), ?),
+            article_body = COALESCE(NULLIF(trim(article_body), ''), ?)
+          WHERE id = ?`)
+          .bind(currentDay, index + 1, composed.title, composed.summary, composed.body, id);
+      })
     ]);
     return json({ ok: true, day: currentDay });
   }

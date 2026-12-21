@@ -44,24 +44,32 @@ class MockDb {
     this.batches = 0;
   }
   prepare(sql) {
-    if (this.options.failPrepare && this.options.failPrepare.test(sql)) throw new Error('D1 인스턴스를 사용할 수 없습니다.');
+    const options = this.options;
+    if (options.failPrepare && options.failPrepare.test(sql)) throw new Error('D1 인스턴스를 사용할 수 없습니다.');
     const record = { sql, args: [] };
     this.prepared.push(record);
     const statement = {
-      bind(...args) { record.args = args; return statement; },
+      sql,
+      bind(...args) { record.args = args; statement.args = args; return statement; },
       async run() { return { meta: { changes: 1 } }; },
       async all() {
         if (/PRAGMA table_info/i.test(sql)) {
-          return { results: ['id', 'title', 'source', 'url', 'published_at', 'approved_day', 'featured_order', 'created_at', 'article_title', 'article_summary', 'article_body', 'article_reviewed'].map(name => ({ name })) };
+          return { results: ['id', 'title', 'source', 'url', 'published_at', 'approved_day', 'featured_order', 'created_at', 'article_title', 'article_summary', 'article_body', 'article_image', 'article_reviewed'].map(name => ({ name })) };
         }
+        if (options.selectRows && options.selectRows.test(sql)) return { results: options.rows || [] };
         return { results: [] };
       },
-      async first() { return null; }
+      async first() {
+        if (options.rowById && record.args.length && record.args[0] in options.rowById) return options.rowById[record.args[0]];
+        if (options.row) return options.row;
+        return null;
+      }
     };
     return statement;
   }
   async batch(statements) {
     this.batches += 1;
+    this.batchStatements = (this.batchStatements || []).concat(statements);
     return statements.map(() => ({ meta: { changes: 1 } }));
   }
 }
@@ -74,6 +82,10 @@ async function adminCookie() {
 }
 
 async function post(action, db, extraHeaders = { cad: 1 }) {
+  return postData({ action }, db, extraHeaders);
+}
+
+async function postData(body, db, extraHeaders = { cad: 1 }) {
   const request = new Request('https://www.jeongeup-art.com/api/news-admin', {
     method: 'POST',
     headers: {
@@ -82,7 +94,7 @@ async function post(action, db, extraHeaders = { cad: 1 }) {
       'Cookie': await adminCookie(),
       ...extraHeaders
     },
-    body: JSON.stringify({ action })
+    body: JSON.stringify(body)
   });
   return onRequest({ request, env: { ds: db, NEWS_ADMIN_PASSWORD: PASSWORD } });
 }
@@ -208,4 +220,93 @@ test('허용되지 않은 메서드는 405 JSON', async () => {
   const response = await onRequest({ request, env: { ds: db, NEWS_ADMIN_PASSWORD: PASSWORD } });
   assert.equal(response.status, 405);
   assert.match(response.headers.get('content-type') || '', /application\/json/);
+});
+
+const APPROVED_ROW = {
+  id: 500,
+  title: '정읍시, 2027년 마을기업 지정 참여기업 모집',
+  source: '아시아통신',
+  url: 'https://news.google.com/rss/articles/abc?oc=5',
+  published_at: '2026-12-19T00:51:00.000Z',
+  approved_day: '2026-12-21',
+  featured_order: 1,
+  article_title: null,
+  article_summary: null,
+  article_body: null,
+  article_image: null,
+  article_reviewed: 0
+};
+
+test('compose: 본문이 비어 있는 게시 기사를 기존 메타만으로 채운다', async () => {
+  const db = new MockDb({ rowById: { 500: { ...APPROVED_ROW } } });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('<html><head><meta property="og:image" content="https://img.example.com/news.jpg"></head></html>', {
+    status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' }
+  });
+  try {
+    const response = await postData({ action: 'compose', id: 500 }, db);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.ok, true);
+    assert.match(body.article.title, /마을기업/);
+    assert.match(body.article.summary, /아시아통신/);
+    assert.match(body.article.summary, /2026년 12월 19일/);
+    assert.match(body.article.body, /아시아통신/);
+    assert.match(body.article.body, /마을기업/);
+    assert.equal(body.article.image, 'https://img.example.com/news.jpg');
+    const update = db.prepared.find(record => /UPDATE news_items SET article_title = \?, article_summary = \?, article_body = \?, article_image/i.test(record.sql));
+    assert.ok(update, '본문·이미지를 저장해야 한다');
+    assert.equal(update.args[4], 500);
+    assert.equal(update.args[3], 'https://img.example.com/news.jpg');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('compose: 관리자가 검토해 저장한 본문은 덮어쓰지 않는다', async () => {
+  const db = new MockDb({ rowById: { 500: { ...APPROVED_ROW, article_body: '이미 검토한 본문입니다.', article_reviewed: 1 } } });
+  const response = await postData({ action: 'compose', id: 500 }, db);
+  assert.equal(response.status, 409);
+});
+
+test('save: 먼저 AI 초안을 만들지 않아도 직접 쓴 본문을 저장할 수 있다', async () => {
+  const db = new MockDb({ rowById: { 500: { id: 500 } } });
+  const response = await postData({
+    action: 'save', id: 500,
+    title: '정읍시, 겨울 문화축제 다음 달 개최',
+    summary: '정읍시가 다음 달 겨울 문화축제를 연다고 밝혔다.',
+    body: '정읍시가 다음 달 겨울 문화축제를 연다. 시민 누구나 참여할 수 있으며 자세한 일정은 정읍시 공고에서 확인할 수 있다.'.repeat(2)
+  }, db);
+  assert.equal(response.status, 200);
+  const update = db.prepared.find(record => /UPDATE news_items SET article_title = \?, article_summary = \?, article_body = \?, article_reviewed = 1/i.test(record.sql));
+  assert.ok(update);
+});
+
+test('publish: 본문이 없는 기사 3개는 게시하면서 기존 메타로 기본 본문을 채운다', async () => {
+  const now = new Date(Date.now() - 3600000).toISOString();
+  const rows = [500, 501, 502].map((id, index) => ({
+    ...APPROVED_ROW, id, title: `정읍 소식 ${id}번 기사 제목`, approved_day: null, featured_order: 99,
+    published_at: now, url: `https://news.google.com/rss/articles/${id}`
+  }));
+  const db = new MockDb({ selectRows: /WHERE id IN/, rows });
+  const response = await postData({ action: 'publish', ids: [500, 501, 502] }, db);
+  assert.equal(response.status, 200);
+  const fills = (db.batchStatements || []).filter(statement => /article_body = COALESCE\(NULLIF\(trim\(article_body\), ''\), \?\)/.test(statement.sql));
+  assert.equal(fills.length, 3);
+  assert.match(fills[0].args[4], /정읍 소식 500번 기사 제목/);
+  assert.equal(fills[0].args[0], (await response.json()).day);
+});
+
+test('GET ?id=: 관리자 편집칸에 채울 기사 본문을 돌려준다', async () => {
+  const db = new MockDb({ rowById: { 500: { ...APPROVED_ROW, article_title: '저장된 제목', article_summary: '저장된 요약', article_body: '저장된 본문', article_reviewed: 1 } } });
+  const request = new Request('https://www.jeongeup-art.com/api/news-admin?id=500', {
+    method: 'GET', headers: { 'Cookie': await adminCookie() }
+  });
+  const response = await onRequest({ request, env: { ds: db, NEWS_ADMIN_PASSWORD: PASSWORD } });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.article.title, '저장된 제목');
+  assert.equal(body.article.body, '저장된 본문');
+  assert.equal(body.article.reviewed, true);
+  assert.equal(body.article.hasBody, true);
 });

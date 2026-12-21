@@ -8,6 +8,7 @@
   <style>
     :root { font-family: system-ui, sans-serif; color: #24302b; background: #f5f7f4; }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body { margin: 0; }
     main { width: min(980px, calc(100% - 32px)); margin: 36px auto 80px; }
     h1 { font-size: clamp(1.5rem, 4vw, 2rem); margin-bottom: 8px; }
@@ -30,8 +31,13 @@
     .item a { color: #176548; }
     .draft { display: grid; gap: 9px; margin-top: 14px; }
     .draft label { font-weight: 700; }
+    .draft input, .draft textarea { margin-top: 4px; }
     .draft button { justify-self: start; }
+    .editor { border-top: 1px dashed #cfdad2; padding-top: 14px; }
+    .editor .actions { margin: 4px 0; }
+    .edit-btn { padding: 8px 12px; margin-top: 10px; }
     .item-status { min-height: 24px; margin: 0; font-weight: 700; color: #176548; }
+    .item-image { display: block; max-width: 220px; height: auto; border-radius: 8px; margin-top: 8px; }
     #status { min-height: 25px; font-weight: 700; }
   </style>
 </head>
@@ -39,7 +45,7 @@
 <main>
   <a href="/">← 정읍문화소식</a>
   <h1>오늘의 정읍 뉴스 승인</h1>
-  <p>기사 제목과 출처를 확인한 뒤 3개를 선택해 게시하세요. 방문자는 원문으로 이동합니다. 화면을 열면 새 후보를 찾고, 열어 둔 동안 10분마다 확인합니다. 하루에도 여러 번 3개를 다시 게시할 수 있습니다.</p>
+  <p>기사 제목과 출처를 확인한 뒤 3개를 선택해 게시하세요. 방문자는 원문으로 이동합니다. 화면을 열면 새 후보를 찾고, 열어 둔 동안 10분마다 확인합니다. 하루에도 여러 번 3개를 다시 게시할 수 있습니다. 기사 아래 <strong>본문 작성·편집</strong>에서 본문을 저장하면 <a href="/news-article" target="_blank" rel="noopener">기사 상세 페이지</a>에 관리자가 검토한 본문이 표시됩니다.</p>
   <section id="loginPanel" class="panel" hidden>
     <h2>관리자 로그인</h2>
     <form id="loginForm">
@@ -121,9 +127,78 @@ async function load(preserveSelection = false) {
     link.href = item.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
     link.textContent = item.title;
     const strong = document.createElement('strong'); strong.append(link);
+    const statusText = item.has_body ? (item.article_reviewed ? '본문 저장됨' : '본문 초안 있음') : '본문 없음';
     const small = document.createElement('small');
-    small.textContent = item.source + ' · ' + item.published_at.slice(0, 10) + (data.activeDay && item.approved_day === data.activeDay ? ' · 현재 게시 중' : '');
-    body.append(strong, small); row.append(checkbox, body); list.append(row);
+    small.textContent = item.source + ' · ' + item.published_at.slice(0, 10) + (data.activeDay && item.approved_day === data.activeDay ? ' · 현재 게시 중' : '') + ' · ' + statusText;
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button'; editBtn.className = 'secondary edit-btn'; editBtn.textContent = '본문 작성·편집';
+    const editor = document.createElement('div');
+    editor.className = 'draft editor'; editor.hidden = true;
+    editor.innerHTML = `
+      <label>기사 제목<input type="text" class="ed-title" maxlength="130"></label>
+      <label>요약 (한두 줄)<textarea class="ed-summary" rows="2" maxlength="300"></textarea></label>
+      <label>본문<textarea class="ed-body" rows="9" maxlength="3000"></textarea></label>
+      <label>원문 텍스트 붙여넣기 (선택 · AI 초안이 원문을 못 읽을 때만)<textarea class="ed-source" rows="3" placeholder="원문 기사 내용을 여기에 붙여넣으세요."></textarea></label>
+      <div class="actions">
+        <button type="button" class="secondary ed-draft">AI 초안</button>
+        <button type="button" class="secondary ed-compose">기본 문구로 채우기</button>
+        <button type="button" class="ed-save">저장</button>
+        <button type="button" class="secondary ed-close">닫기</button>
+      </div>
+      <img class="item-image" alt="원문 대표 이미지" hidden>
+      <p class="item-status" role="status"></p>`;
+    const edTitle = editor.querySelector('.ed-title');
+    const edSummary = editor.querySelector('.ed-summary');
+    const edBody = editor.querySelector('.ed-body');
+    const edSource = editor.querySelector('.ed-source');
+    const edStatus = editor.querySelector('.item-status');
+    const edImage = editor.querySelector('.item-image');
+    function fillEditor(article) {
+      edTitle.value = article.title || item.title || '';
+      edSummary.value = article.summary || '';
+      edBody.value = article.body || '';
+      if (article.image) { edImage.src = article.image; edImage.hidden = false; } else { edImage.hidden = true; edImage.removeAttribute('src'); }
+    }
+    editBtn.addEventListener('click', async () => {
+      if (!editor.hidden) { editor.hidden = true; return; }
+      editBtn.disabled = true;
+      try {
+        const response = await fetch(endpoint + '?id=' + item.id, { credentials: 'same-origin', cache: 'no-store' });
+        const detail = await readJson(response).catch(() => null);
+        if (detail?.article) fillEditor(detail.article);
+        else fillEditor({ title: item.article_title || item.title, summary: item.article_summary || '', body: '' });
+        edStatus.textContent = item.has_body ? (item.article_reviewed ? '관리자가 검토해 저장한 본문입니다.' : '초안이 있습니다. 확인 후 저장해 주세요.') : '본문이 없습니다. AI 초안이나 기본 문구로 채운 뒤 저장하세요.';
+        editor.hidden = false;
+      } catch (error) { message(error.message); }
+      finally { editBtn.disabled = false; }
+    });
+    editor.querySelector('.ed-compose').addEventListener('click', async () => {
+      busy(true); edStatus.textContent = '기본 문구로 채우는 중입니다.';
+      try {
+        const result = await call({ action: 'compose', id: item.id });
+        fillEditor(result.article);
+        edStatus.textContent = '제목·요약·본문을 기존 기사 정보로 채웠습니다. 확인하고 저장을 눌러 주세요.';
+      } catch (error) { edStatus.textContent = error.message; } finally { busy(false); }
+    });
+    editor.querySelector('.ed-draft').addEventListener('click', async () => {
+      busy(true); edStatus.textContent = '원문을 읽고 AI 초안을 만드는 중입니다.';
+      try {
+        const result = await call({ action: 'draft', id: item.id, sourceText: edSource.value.trim() });
+        fillEditor(result.article);
+        edStatus.textContent = 'AI 초안을 만들었습니다. 원문과 맞는지 확인하고 고친 뒤 저장하세요.';
+      } catch (error) { edStatus.textContent = error.message; } finally { busy(false); }
+    });
+    editor.querySelector('.ed-save').addEventListener('click', async () => {
+      busy(true); edStatus.textContent = '저장하는 중입니다.';
+      try {
+        await call({ action: 'save', id: item.id, title: edTitle.value, summary: edSummary.value, body: edBody.value });
+        message('본문을 저장했습니다.');
+        await load(true);
+      } catch (error) { edStatus.textContent = error.message; }
+      finally { busy(false); }
+    });
+    editor.querySelector('.ed-close').addEventListener('click', () => { editor.hidden = true; });
+    body.append(strong, small, editBtn, editor); row.append(checkbox, body); list.append(row);
   }
 }
 document.getElementById('loginForm').addEventListener('submit', async event => {
