@@ -230,7 +230,32 @@
     .today-news-card p { margin: 0; line-height: 1.55; color: var(--muted); font-size: .93rem; }
     .today-news-card-meta { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: .83rem; }
     .today-news-empty { grid-column: 1 / -1; padding: 32px 22px; border: 1px solid var(--line); border-radius: 18px; background: #fff; color: var(--muted); text-align: center; }
+
+    .jobs-section { margin-top: 8px; margin-bottom: 36px; }
+    .jobs-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+    .jobs-heading .section-title { margin: 2px 0 0; }
+    .jobs-eyebrow { margin: 0; color: var(--brand); font-size: .85rem; font-weight: 700; }
+    .jobs-updated { color: var(--muted); font-size: .86rem; white-space: nowrap; }
+    .jobs-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .jobs-card { display: flex; flex-direction: column; justify-content: space-between; gap: 16px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 16px; background: #fff; box-shadow: var(--shadow); color: inherit; text-decoration: none; transition: transform .18s ease, box-shadow .18s ease; }
+    .jobs-card:hover, .jobs-card:focus-visible { transform: translateY(-3px); box-shadow: 0 12px 28px rgba(0,0,0,.1); }
+    .jobs-company { margin: 0 0 6px; color: var(--brand-dark); font-size: .82rem; font-weight: 700; }
+    .jobs-card h3 { margin: 0; font-size: 1rem; line-height: 1.45; word-break: keep-all; }
+    .jobs-card-meta { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: .84rem; }
+    .jobs-due { white-space: nowrap; font-weight: 600; }
+    .jobs-empty { grid-column: 1 / -1; padding: 26px 20px; border: 1px dashed var(--line); border-radius: 16px; background: #fff; color: var(--muted); text-align: center; }
+    .jobs-foot { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-top: 14px; }
+    .jobs-foot p { margin: 0; color: var(--muted); font-size: .85rem; line-height: 1.55; flex: 1 1 320px; }
+    .jobs-more { display: inline-block; padding: 9px 16px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--brand-dark); font-size: .88rem; font-weight: 700; text-decoration: none; }
+    .jobs-more:hover, .jobs-more:focus-visible { border-color: var(--brand); }
    @media (max-width: 760px) {
+  .jobs-heading { align-items: start; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+  .jobs-grid { grid-template-columns: 1fr; gap: 8px; }
+  .jobs-card { padding: 13px 14px; gap: 10px; border-radius: 12px; }
+  .jobs-card h3 { font-size: .93rem; line-height: 1.35; }
+  .jobs-card-meta { font-size: .76rem; }
+  .jobs-section { margin-top: 4px; margin-bottom: 20px; }
+
   .today-news-grid {
     grid-template-columns: 1fr;
     gap: 7px;
@@ -1274,6 +1299,18 @@
     </div>
   </section>
 
+  <section class="wrap jobs-section" aria-labelledby="jobsTitle">
+    <div class="jobs-heading">
+      <div><p class="jobs-eyebrow">정읍에서 일할 사람을 찾습니다</p><h2 id="jobsTitle" class="section-title">정읍 구인구직</h2></div>
+      <span id="jobsUpdated" class="jobs-updated"></span>
+    </div>
+    <div id="jobsGrid" class="jobs-grid" aria-live="polite"></div>
+    <div class="jobs-foot">
+      <p>고용24(고용노동부·한국고용정보원)에 올라온 정읍 지역 공고를 날짜순으로 안내합니다. 지원 방법과 자세한 조건은 회사명을 눌러 고용24 원문 공고에서 확인해 주세요.</p>
+      <a class="jobs-more" href="https://www.work24.go.kr/wk/a/b/1200/retriveDtlEmpSrchList.do?region=52180&amp;webIsOut=region" target="_blank" rel="noopener noreferrer nofollow">고용24 정읍 채용정보 전체 보기 →</a>
+    </div>
+  </section>
+
   <section class="wrap partner-banner" aria-labelledby="partnerBannerTitle">
     <div class="partner-banner-head">
       <div>
@@ -1608,6 +1645,7 @@
   총 조회수: 0 | 오늘 조회수: 0
 </div>
 
+<script src="/jobs.js"></script>
 <script>
 const API_POSTS_ENDPOINT = '/api/posts';
 const API_NOTICES_ENDPOINT = '/api/notices';
