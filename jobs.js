@@ -5,12 +5,14 @@
  *    자세한 내용과 지원은 고용24 원문 공고로 보낸다(사이트는 목록·안내만 한다).
  *  - 마감일이 지난 공고는 화면에서 자동으로 빠진다.
  *  - 확인한 날짜(updated)를 화면에 표시한다.
+ *  - 화면에는 오늘의 정읍 뉴스와 맞춰 최대 3건만 노출한다(전체 목록은 하단 고용24 버튼으로 안내).
  *
  * 마지막 갱신: 2026-12-24
  */
 
 window.JEONGEUP_JOBS = {
   updated: '2026-12-24',
+  maxVisible: 3,
   listUrl: 'https://www.work24.go.kr/wk/a/b/1200/retriveDtlEmpSrchList.do?region=52180&webIsOut=region',
   items: [
     {
@@ -108,6 +110,9 @@ window.JEONGEUP_JOBS = {
     alive.sort(function (a, b) {
       return String(a.deadline).localeCompare(String(b.deadline));
     });
+
+    var maxVisible = Number(data.maxVisible) > 0 ? Number(data.maxVisible) : 3;
+    alive = alive.slice(0, maxVisible);
 
     grid.innerHTML = '';
     if (!alive.length) {
