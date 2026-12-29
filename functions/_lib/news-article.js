@@ -20,6 +20,9 @@ export const SITE_NAME = '정읍문화소식';
 export const DEFAULT_OG_IMAGE = `${SITE_ORIGIN}/og-image.jpg`;
 export const AI_REVIEWED_NOTICE = 'AI가 원문을 바탕으로 작성하고 관리자가 검토한 글입니다.';
 export const BASIC_INFO_NOTICE = '원문 보도의 제목·언론사·게재일 등 기본 정보를 정리한 글입니다.';
+export const ADSENSE_CLIENT = 'ca-pub-7580844551436092';
+// 실제 본문 글이 이 정도 글자 수 이상일 때만 광고 게재를 허용한다.
+export const ADSENSE_MIN_BODY_CHARS = 200;
 
 export function cleanText(value) {
   return String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -177,4 +180,16 @@ export function normalizeArticle(row) {
     source_day: kstDay(row.published_at),
     image: articleImage(row)
   };
+}
+
+/**
+ * 기사 화면에 Google 광고 로더를 넣어도 되는지 판단한다.
+ * 애드센스 정책 '게시자 콘텐츠가 없는 화면에 광고 금지 / 가치가 별로 없는 콘텐츠'에 맞춰,
+ * 운영자가 검토해 저장한 실제 본문 글이 충분히 있는 기사에만 광고를 붙인다.
+ *  - 404·오류 화면, 원문 메타만 정리한 기본 문구 기사, 검토 전 초안: 광고 없음
+ */
+export function adsenseAllowed(article) {
+  if (!article) return false;
+  if (!article.hasBody || !article.reviewed || article.composed) return false;
+  return cleanText(article.body).length >= ADSENSE_MIN_BODY_CHARS;
 }

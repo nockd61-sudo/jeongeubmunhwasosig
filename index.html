@@ -1248,9 +1248,108 @@
       .partner-inquiry-mail { text-align: center; }
     }
 
+    /* 소개·안내 정적 섹션 (JS 없이도 읽을 수 있는 사이트 안내) */
+    .noscript-notice {
+      margin-top: 16px;
+      padding: 14px 18px;
+      border: 1px solid #e3dcff;
+      border-radius: 14px;
+      background: #f7f5ff;
+      color: #333;
+      font-size: .92rem;
+      line-height: 1.7;
+    }
+    .noscript-notice p { margin: 6px 0 0; }
+    .noscript-notice a { color: var(--brand-dark); font-weight: 700; text-decoration: underline; }
+    .ssr-empty {
+      grid-column: 1 / -1;
+      background: #fff;
+      border: 1px dashed var(--line);
+      padding: 24px;
+      text-align: center;
+      color: var(--muted);
+      line-height: 1.7;
+    }
+    .ssr-card .title a { color: inherit; }
+    .ssr-card .title a:hover, .ssr-card .title a:focus-visible { text-decoration: underline; }
+    .site-info { margin-top: 40px; }
+    .site-info .section-title { margin-bottom: 12px; }
+    .info-panel {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+      padding: clamp(18px, 3vw, 28px);
+      line-height: 1.8;
+      font-size: .95rem;
+      color: #333;
+    }
+    .info-panel p { margin: 0 0 12px; }
+    .info-lead { margin: 0 0 14px; color: var(--muted); font-size: .9rem; line-height: 1.7; }
+    .info-list { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
+    .info-list li { line-height: 1.75; }
+    .info-list strong { color: #222; }
+    .info-list a, .info-panel a { color: var(--brand-dark); font-weight: 700; text-decoration: none; }
+    .info-list a:hover, .info-panel a:hover { text-decoration: underline; }
+    .info-list button[data-open] {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--brand-dark);
+      font: inherit;
+      font-weight: 700;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+    .info-card {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      padding: 18px;
+    }
+    .info-card h3 { margin: 0 0 8px; font-size: 1rem; letter-spacing: -.02em; }
+    .info-card p { margin: 0; color: #444; font-size: .88rem; line-height: 1.7; }
+    .info-table-wrap { overflow-x: auto; }
+    .info-table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #fff;
+      border: 1px solid var(--line);
+      font-size: .9rem;
+      line-height: 1.6;
+    }
+    .info-table th, .info-table td {
+      border: 1px solid var(--line);
+      padding: 10px 12px;
+      text-align: left;
+      vertical-align: top;
+    }
+    .info-table th { background: #f6f5fb; font-weight: 700; white-space: nowrap; }
+    .faq-list { margin: 0; display: grid; gap: 14px; }
+    .faq-item { border-bottom: 1px dashed var(--line); padding-bottom: 14px; }
+    .faq-item:last-child { border-bottom: 0; padding-bottom: 0; }
+    .faq-item dt { font-weight: 800; color: #222; margin-bottom: 4px; }
+    .faq-item dd { margin: 0; color: #333; font-size: .92rem; line-height: 1.75; }
+    .editorial-list { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
+    @media (max-width: 820px) {
+      .info-grid { grid-template-columns: 1fr; }
+    }
+
 </style>
 </head>
 <body>
+<noscript>
+  <div class="wrap noscript-notice" role="note">
+    <strong>브라우저에서 자바스크립트가 꺼져 있어 문화소식 카드·소식올리기·상세보기 같은 기능은 사용할 수 없습니다.</strong>
+    <p>아래 안내는 그대로 보실 수 있습니다. <a href="#about">사이트 소개</a> · <a href="#guide">이용 안내</a> · <a href="#venues">정읍 문화공간</a> · <a href="#faq">자주 묻는 질문</a> · <a href="#editorial">운영원칙</a> · <a href="/privacy">개인정보처리방침</a> · <a href="/terms">이용약관</a></p>
+  </div>
+</noscript>
 <header>
   <div class="wrap topbar">
     <a href="#top" class="brand">
@@ -1295,7 +1394,9 @@
       <div class="today-news-tools"><span id="todayNewsDate" class="today-news-date"></span><button id="todayNewsRefresh" class="today-news-refresh" type="button">새로고침</button><a class="admin-news-link" href="/news-admin.html">뉴스 승인 →</a></div>
     </div>
     <div id="todayNewsGrid" class="today-news-grid" aria-live="polite">
-      <div class="today-news-empty">오늘의 뉴스가 준비 중입니다.</div>
+      <!--SSR_NEWS_START-->
+      <div class="today-news-empty">오늘의 정읍 뉴스는 정읍 지역 언론의 최신 문화 소식을 골라 매일 아침 갱신합니다. 새로고침을 눌러 확인해 주세요.</div>
+      <!--SSR_NEWS_END-->
     </div>
   </section>
 
@@ -1333,7 +1434,11 @@
       <option value="video">영상</option>
     </select>
 
-    <div class="cards" id="eventGrid"></div>
+    <div class="cards" id="eventGrid">
+      <!--SSR_EVENTS_START-->
+      <div class="ssr-empty">정읍의 행사·전시·공연 소식을 날짜순으로 정리해 소개합니다. 새로고침을 눌러 확인해 주세요.</div>
+      <!--SSR_EVENTS_END-->
+    </div>
     <div class="pagination" id="paginationInfo">가까운 날짜순 8개 노출</div>
     <div class="load-more-wrap">
       <div id="moreThumbGrid" class="more-thumb-grid" style="display:none;"></div>
@@ -1361,6 +1466,127 @@
   <section id="noticePreview" class="wrap panel">
     <h3>관리자공지사항 미리보기</h3>
     <div class="notice-list" id="noticePreviewList"></div>
+  </section>
+
+  <section id="about" class="wrap site-info" aria-labelledby="aboutTitle">
+    <h2 id="aboutTitle" class="section-title">정읍문화소식은 어떤 곳인가요?</h2>
+    <div class="info-panel">
+      <p>정읍문화소식(www.jeongeup-art.com)은 정읍에서 열리는 행사·전시·공연·축제·체험과 참여자 모집 소식, 지역의 문화 이야기를 한곳에 모아 전하는 시민참여 문화 플랫폼입니다. 여러 기관 누리집과 게시판을 따로 찾아보지 않아도 되도록, 공식 출처에 올라온 정읍 소식을 운영자가 직접 확인해 정리하고 날짜순으로 소개합니다.</p>
+      <ul class="info-list">
+        <li><strong>다루는 소식</strong> — 정읍의 공연·전시·축제, 도서관과 문화센터 프로그램 모집, 시민 대상 행사·체험·축제 일정</li>
+        <li><strong>출처 확인</strong> — 정읍시청 새소식·보도자료·시정소식, 정읍시립도서관, 정읍사예술회관·시립박물관·시립미술관, 국립전북기상과학관, 정읍문화원 등 공식 출처와 행사 포스터 원문을 확인해 게시하고, 글마다 출처와 확인 날짜를 남깁니다.</li>
+        <li><strong>시민 참여</strong> — 회원가입 없이 <button type="button" data-open="uploadModal">소식올리기</button>로 행사 포스터를, <button type="button" data-open="boardModal">문화이야기</button>와 행사참가사진으로 현장 사진과 짧은 소감을 올릴 수 있습니다.</li>
+        <li><strong>이용료</strong> — 소식 열람과 시민 게시글 등록 모두 무료입니다.</li>
+        <li><strong>문의·제보</strong> — <a href="mailto:nockd61@gmail.com">nockd61@gmail.com</a></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="guide" class="wrap site-info" aria-labelledby="guideTitle">
+    <h2 id="guideTitle" class="section-title">이렇게 이용해 보세요</h2>
+    <div class="info-grid">
+      <article class="info-card">
+        <h3>가까운 날짜순 문화소식</h3>
+        <p>정읍의 행사·전시·공연 포스터를 오늘 날짜에 가까운 순서로 보여 줍니다. 카드의 '자세히'를 누르면 장소·기간·참여 방법과 출처를 볼 수 있고, 지난 행사는 '지난 행사 전체보기'에 모여 있습니다.</p>
+      </article>
+      <article class="info-card">
+        <h3>오늘의 정읍 뉴스</h3>
+        <p>정읍 지역 언론에 실린 문화·관광·예술·지역 행사 관련 보도 가운데 운영자가 고른 글을 원문 언론사·게재일과 함께 소개합니다. 기사 전문은 원문 링크에서 확인할 수 있습니다.</p>
+      </article>
+      <article class="info-card">
+        <h3>정읍 구인구직</h3>
+        <p>고용24(고용노동부·한국고용정보원)에 올라온 정읍 지역 채용공고를 회사명·공고명·급여·마감일만 짧게 정리해 안내합니다. 지원 방법은 고용24 원문 공고에서 확인해 주세요.</p>
+      </article>
+      <article class="info-card">
+        <h3>소식올리기</h3>
+        <p>시민 누구나 행사 포스터 이미지와 설명, 행사 날짜를 올려 문화소식을 등록할 수 있습니다. 행사 날짜를 넣으면 가까운 날짜순으로 자동 정렬됩니다.</p>
+      </article>
+      <article class="info-card">
+        <h3>문화이야기·행사참가사진·영상행사</h3>
+        <p>행사에 다녀온 후기, 현장 사진과 짧은 소감, 유튜브 영상으로 남긴 행사 기록을 시민이 자유롭게 올리는 공간입니다. 게시글과 사진의 저작권은 작성자에게 있습니다.</p>
+      </article>
+      <article class="info-card">
+        <h3>공지사항</h3>
+        <p>사이트 운영과 관련한 관리자 안내를 모아 둔 곳입니다. 운영 방식이나 화면이 바뀌면 이곳에 알립니다.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="venues" class="wrap site-info" aria-labelledby="venuesTitle">
+    <h2 id="venuesTitle" class="section-title">정읍 주요 문화공간</h2>
+    <p class="info-lead">정읍문화소식에 자주 소개되는 문화공간입니다. 위치와 운영시간은 바뀔 수 있으니 방문 전 각 글에 연결된 기관 원문 안내를 확인해 주세요. (2026년 12월 공개 게시글 기준)</p>
+    <div class="info-table-wrap">
+      <table class="info-table">
+        <caption class="info-lead">정읍문화소식에 소개된 정읍 지역 주요 문화공간과 주로 다루는 소식</caption>
+        <thead>
+          <tr><th scope="col">공간</th><th scope="col">위치</th><th scope="col">주로 소개하는 소식</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>정읍사예술회관</td><td>정읍시 시기4길 13</td><td>기획공연, 시립예술단 무대, 명인명무 공연 등 공연 일정</td></tr>
+          <tr><td>연지아트홀</td><td>정읍시 중앙로 73</td><td>정읍시립국악단·농악단 상설공연, 초청 공연, 페스티벌</td></tr>
+          <tr><td>정읍시립미술관</td><td>정읍시</td><td>기획전·순회 전시와 전시실 안내</td></tr>
+          <tr><td>정읍시립박물관</td><td>정읍시</td><td>기획전시와 교육·체험 프로그램</td></tr>
+          <tr><td>정읍근대역사관</td><td>정읍시</td><td>역사 여행, 성인·여름방학 원데이 프로그램</td></tr>
+          <tr><td>국립전북기상과학관</td><td>정읍시 서부산업도로 168-43</td><td>특별전, 과학·기상 체험, 계절 행사</td></tr>
+          <tr><td>정읍시립도서관 (중앙·기적의·신태인)</td><td>기적의도서관: 정읍시 수성5로 45-5</td><td>겨울방학 특강, 독서·문화 프로그램 참여자 모집</td></tr>
+          <tr><td>정읍시청소년수련관 녹두홀</td><td>정읍시 정읍사로 547</td><td>청소년·시민 대상 콘서트와 문화 프로그램</td></tr>
+          <tr><td>정읍사국악원·정읍농악전수회관</td><td>시기4길 23 / 정읍사로 498-9</td><td>국악 연수생 모집, 판소리·가야금·농악 교육</td></tr>
+          <tr><td>정읍 국가유산 미디어아트관 1894달하루</td><td>정읍시 시기동</td><td>미디어아트 전시와 운영시간 안내</td></tr>
+          <tr><td>옹달샘작은도서관</td><td>정읍시 상동중앙로 41</td><td>학교밖 방과후 프로그램, 작은도서관 강좌</td></tr>
+          <tr><td>연지하모니홀</td><td>정읍시 연지3길 169</td><td>시민 음악회와 공연 일정</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="faq" class="wrap site-info" aria-labelledby="faqTitle">
+    <h2 id="faqTitle" class="section-title">자주 묻는 질문</h2>
+    <div class="info-panel">
+      <dl class="faq-list">
+        <div class="faq-item">
+          <dt>Q. 소식은 어떻게 올리나요?</dt>
+          <dd>상단 메뉴의 <button type="button" data-open="uploadModal">소식올리기</button>를 누르고 행사 포스터(이미지)와 설명, 행사 날짜를 입력하면 됩니다. 회원가입은 필요 없고, 행사 날짜를 넣으면 '가까운 날짜순 문화소식'에 자동으로 정렬됩니다.</dd>
+        </div>
+        <div class="faq-item">
+          <dt>Q. 이용료가 있나요?</dt>
+          <dd>없습니다. 문화소식 열람과 시민 게시글·사진 등록 모두 무료입니다.</dd>
+        </div>
+        <div class="faq-item">
+          <dt>Q. 어떤 글이 올라오나요?</dt>
+          <dd>정읍 지역의 공연·전시·축제·체험·모집 소식과 문화 이야기를 다룹니다. 공식 출처나 행사 포스터로 확인된 내용을 중심으로 게시하며, 광고성 글·개인정보가 담긴 글·타인의 권리를 침해하는 글은 운영자가 비공개 또는 삭제할 수 있습니다.</dd>
+        </div>
+        <div class="faq-item">
+          <dt>Q. '오늘의 정읍 뉴스'는 어떻게 고르나요?</dt>
+          <dd>정읍 지역 언론의 보도 가운데 문화·관광·예술·지역 행사와 관련된 기사를 골라 원문 언론사·게재일과 짧은 소개를 함께 보여 줍니다. 기사 전문은 원문 링크에서 확인할 수 있고, 원문의 문장을 그대로 옮겨 싣지 않습니다.</dd>
+        </div>
+        <div class="faq-item">
+          <dt>Q. 기사 본문에 "AI가 원문을 바탕으로 작성하고 관리자가 검토한 글입니다"라는 안내가 붙어 있습니다.</dt>
+          <dd>AI가 원문을 바탕으로 정리한 초안을 운영자가 검토해 저장한 글이라는 뜻입니다. 그런 안내 없이 "원문 보도의 제목·언론사·게재일 등 기본 정보를 정리한 글입니다"라고 적힌 글은 원문의 기본 정보만 정리한 글입니다.</dd>
+        </div>
+        <div class="faq-item">
+          <dt>Q. 잘못된 내용을 발견했어요. 정정할 수 있나요?</dt>
+          <dd><a href="mailto:nockd61@gmail.com?subject=%5B%EC%A0%95%EC%9D%8D%EB%AC%B8%ED%99%94%EC%86%8C%EC%8B%9D%5D%20%EC%A0%95%EC%A0%95%20%EC%9A%94%EC%B2%AD">nockd61@gmail.com</a>으로 알려 주시면 원문과 대조해 확인한 뒤 정정하거나 내리겠습니다. 언론사·권리자의 게시 중단 요청도 같은 주소로 받습니다.</dd>
+        </div>
+        <div class="faq-item">
+          <dt>Q. 사진과 글의 저작권은 누구에게 있나요?</dt>
+          <dd>시민이 올린 게시글과 사진의 저작권은 작성자에게 있습니다. 다른 곳에 쓸 때는 작성자와 출처를 밝혀 주세요.</dd>
+        </div>
+      </dl>
+    </div>
+  </section>
+
+  <section id="editorial" class="wrap site-info" aria-labelledby="editorialTitle">
+    <h2 id="editorialTitle" class="section-title">운영원칙</h2>
+    <div class="info-panel">
+      <ul class="editorial-list">
+        <li><strong>출처를 먼저 확인합니다.</strong> 기관 누리집·보도자료·행사 포스터 원문으로 확인된 내용만 게시하고, 글마다 출처와 확인 날짜를 적습니다. 확인되지 않은 내용은 덧붙이지 않습니다.</li>
+        <li><strong>원문을 존중합니다.</strong> 뉴스는 제목·언론사·게재일 등 사실 정보와 짧은 소개만 전하고, 전문은 원문 링크로 안내합니다. 원문의 문장을 그대로 옮겨 싣지 않으며, 사실관계는 원문을 기준으로 합니다.</li>
+        <li><strong>AI 활용을 밝힙니다.</strong> AI 초안을 바탕으로 운영자가 검토해 정리한 글에는 본문 아래에 그 사실을 안내합니다.</li>
+        <li><strong>광고와 콘텐츠를 구분합니다.</strong> 지역 배너·제휴·제3자 광고는 문화소식과 구분해 표시하고, 광고주가 제공한 내용은 정읍문화소식의 의견이 아닙니다.</li>
+        <li><strong>시민 게시글은 작성자의 글입니다.</strong> 운영자가 정리한 소식과 구분하며, 운영자는 광고성 글·개인정보가 담긴 글·권리를 침해하는 글을 비공개 또는 삭제할 수 있습니다.</li>
+        <li><strong>정정과 삭제 요청에 응합니다.</strong> 오류 신고와 게시 중단·삭제 요청은 <a href="mailto:nockd61@gmail.com">nockd61@gmail.com</a>으로 받고 확인 후 지체 없이 처리합니다. 자세한 내용은 <a href="/terms">이용약관</a>과 <a href="/privacy">개인정보처리방침</a>에 있습니다.</li>
+      </ul>
+    </div>
   </section>
 </main>
 
@@ -1626,6 +1852,11 @@
     </div>
     <div>
       <nav class="footer-links" aria-label="사이트 안내">
+        <a href="#about">사이트 소개</a>
+        <a href="#guide">이용 안내</a>
+        <a href="#venues">정읍 문화공간</a>
+        <a href="#faq">자주 묻는 질문</a>
+        <a href="#editorial">운영원칙</a>
         <a href="/privacy">개인정보처리방침</a>
         <a href="/terms">이용약관</a>
         <a href="/terms#ad">광고·제휴 안내</a>
@@ -3559,7 +3790,10 @@ async function loadTodayNews() {
   const heading = document.getElementById('todayNewsTitle');
   const refresh = document.getElementById('todayNewsRefresh');
   if (refresh) refresh.disabled = true;
-  grid.innerHTML = '<div class="today-news-empty">뉴스를 불러오는 중입니다.</div>';
+  // 서버가 미리 채워 둔 뉴스 카드가 있으면 지우지 않고, 비어 있을 때만 안내 문구를 띄운다.
+  if (!grid.querySelector('.today-news-card')) {
+    grid.innerHTML = '<div class="today-news-empty">뉴스를 불러오는 중입니다.</div>';
+  }
   try {
     const response = await fetch('/api/news', { cache: 'no-store' });
     if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error('뉴스 응답 오류');
@@ -3594,7 +3828,10 @@ async function loadTodayNews() {
     }
   } catch (error) {
     console.info('뉴스를 불러오지 못했습니다.', error);
-    grid.innerHTML = '<div class="today-news-empty">뉴스를 불러오지 못했습니다. 새로고침을 눌러 다시 시도해 주세요.</div>';
+    // 서버가 미리 채워 둔 뉴스 카드가 있으면 그대로 둔다.
+    if (!grid.querySelector('.today-news-card')) {
+      grid.innerHTML = '<div class="today-news-empty">뉴스를 불러오지 못했습니다. 새로고침을 눌러 다시 시도해 주세요.</div>';
+    }
   } finally {
     if (refresh) refresh.disabled = false;
   }
