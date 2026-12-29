@@ -2,5 +2,6 @@ User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /news-admin
+Disallow: /news-admin.html
 
 Sitemap: https://www.jeongeup-art.com/sitemap.xml
