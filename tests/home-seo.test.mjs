@@ -54,6 +54,24 @@ function homeContext(db) {
   };
 }
 
+// 홈 목록 정렬은 '오늘' 날짜를 기준으로 하므로, 실행하는 날에 따라 결과가 흘러가지 않게 날짜를 고정한다.
+async function withFixedNow(iso, fn) {
+  const RealDate = Date;
+  class FixedDate extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) super(iso);
+      else super(...args);
+    }
+    static now() { return new RealDate(iso).getTime(); }
+  }
+  globalThis.Date = FixedDate;
+  try {
+    return await fn();
+  } finally {
+    globalThis.Date = RealDate;
+  }
+}
+
 test('홈 정적 HTML: 소개·이용 안내·문화공간·FAQ·운영원칙·noscript와 기본 시맨틱 구조가 있다', () => {
   assert.match(INDEX, /<h1>정읍문화소식<\/h1>/);
   assert.match(INDEX, /<meta name="description" content="[^"]{40,}"/);
@@ -67,6 +85,28 @@ test('홈 정적 HTML: 소개·이용 안내·문화공간·FAQ·운영원칙·n
   assert.match(INDEX, /href="\/privacy"/);
   assert.match(INDEX, /href="\/terms"/);
   assert.match(INDEX, /nockd61@gmail\.com/);
+});
+
+test('안내 5개 섹션은 기본이 접힌 <details> 아코디언이고 클릭 안내·해시 열기 스크립트가 있다', () => {
+  const ids = ['about', 'guide', 'venues', 'faq', 'editorial'];
+  // #noticePreview 바로 다음에 안내 5개 섹션이 순서대로 놓여 있다.
+  const order = [...INDEX.matchAll(/<section id="(noticePreview|about|guide|venues|faq|editorial)" class="wrap /g)].map((m) => m[1]);
+  assert.deepEqual(order, ['noticePreview', ...ids]);
+  for (const id of ids) {
+    const start = INDEX.indexOf(`<section id="${id}" class="wrap site-info"`);
+    assert.ok(start >= 0, `#${id} 섹션이 있어야 한다`);
+    const block = INDEX.slice(start, INDEX.indexOf('</section>', start));
+    assert.match(block, /<details class="info-collapse">/, `#${id}는 <details> 아코디언이어야 한다`);
+    assert.doesNotMatch(block, /<details[^>]*\bopen\b/, `#${id}는 기본이 접힘 상태여야 한다`);
+    assert.match(block, /<summary>\s*<h2 id="[A-Za-z]+Title" class="section-title">[^<]+<\/h2>\s*<span class="info-toggle"/, `#${id} 제목 줄이 <summary>`);
+    assert.match(block, /펼치기 ▾/);
+    assert.match(block, /접기 ▴/);
+    assert.match(block, /<div class="info-body">\s*<\S/, `#${id} 본문은 접힌 상태에서도 DOM에 남는다`);
+  }
+  // 해시(#about 등)로 들어오거나 해시가 바뀌면 해당 <details>를 펼친다.
+  assert.match(INDEX, /addEventListener\('hashchange', openInfoSectionFromHash\)/);
+  assert.match(INDEX, /addEventListener\('DOMContentLoaded', openInfoSectionFromHash\)/);
+  assert.match(INDEX, /if \(!found\.details\.open\) found\.details\.open = true;/);
 });
 
 test('홈에는 광고 로더가 1개, 기사 껍데기에는 광고 로더가 없고 토큰만 있다', () => {
@@ -93,7 +133,8 @@ test('robots.txt는 관리자 화면과 API를 막는다', () => {
 });
 
 test('홈 첫 응답 HTML에 최신 문화소식과 오늘의 정읍 뉴스가 서버에서 채워진다', async () => {
-  const response = await onRequest(homeContext(homeDb()));
+  // 2026-12-29에 작성한 기대 순서(다가오는 행사 111·114 → 지난 행사 112)를 그날 기준으로 검증한다.
+  const response = await withFixedNow('2026-12-29T01:00:00.000Z', () => onRequest(homeContext(homeDb())));
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /<!--SSR_EVENTS_START-->/);
